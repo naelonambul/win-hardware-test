@@ -7,6 +7,7 @@ A hardware-agnostic agent skill for bring-up, stability, thermal, PSU transient,
 ## What It Covers
 
 - **Stage 0 — Scope & Community Triage:** Checks known community failure modes for the target CPU, motherboard, memory (XMP/EXPO/ECC), GPU, PSU, and GPU driver releases before stressing.
+- **Optional — Clean OS Reinstall (Backup & Restore):** Inventories OS-drive-only configs, scripts, workflows, and SSH keys, confirms backup scope and target (secondary drive, USB, or NAS) with the user, verifies a non-destructive backup before formatting, validates hardware on the clean OS first, and restores configs afterward.
 - **Stage 1 — Read-Only Baseline & Event Log Audit:** Captures BIOS, CPU, RAM/ECC, GPU/PCIe link, storage health, and full-window Windows hardware error logs (`WHEA-Logger`, `Kernel-Power 41`, `BugCheck`, GPU resets).
 - **Stage 2 — Real Hardware Sensors:** Enables signed kernel sensor telemetry (`PawnIO` + `LibreHardwareMonitorLib.dll`) even in headless/locked Windows 11 sessions, and distinguishes valid `0` readings from missing sensors.
 - **Stage 3 — CPU & Motherboard Standalone:** Runs all-core sustained compute load + physical-core affinity boost/idle cycles (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.

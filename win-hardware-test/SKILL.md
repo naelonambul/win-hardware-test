@@ -40,6 +40,16 @@ Prerequisites:
   - **GPU drivers:** known regressions in the latest release (stuttering, black screens, display wake issues, background disk writes) versus community-vetted stable releases for the GPU vendor's appropriate driver track (e.g., Studio vs. Game Ready for NVIDIA, PRO Edition vs. Adrenalin for AMD, or Intel Arc Graphics, preferring WHQL-certified releases).
 - Stop non-essential workloads (VMs, local AI servers, heavy background sync) before starting tests.
 
+### Optional: Clean OS Reinstall (Pre-Format Backup & Post-Format Restore)
+When the user plans to format and clean-install Windows on the OS drive before or as part of bring-up:
+1. **Inventory OS-drive-only items:** List top-level OS-drive folders, installed applications (`winget list --disable-interactivity`), SSH keys and authorized keys (`C:\ProgramData\ssh\administrators_authorized_keys`, `%USERPROFILE%\.ssh`), custom launcher/automation scripts, project configs/workflows, and VM/lab definitions. Distinguish what lives only on the OS drive from data already stored on secondary drives or a NAS.
+2. **Confirm with the user before copying:** Present the inventory and explicitly ask the user:
+   - Which items to back up (and which large, already-archived weights or caches can be skipped).
+   - Where to place the backup (e.g., a secondary internal drive, external USB drive, or network share/NAS).
+3. **Copy and verify (non-destructive):** Copy the approved items into a timestamped backup folder without deleting originals, then verify the copied directory listing and file sizes before the user starts formatting.
+4. **Post-format SSH bring-up & clean-OS verification:** After the clean Windows install, enable OpenSSH Server (`sshd`). If using remote SSH, ask for explicit user approval before restoring `C:\ProgramData\ssh\administrators_authorized_keys`, then disable ACL inheritance on that file, grant Full Control to `BUILTIN\Administrators` and `SYSTEM` only, and verify the resulting ACL (`icacls`). Run **Stage 1–5** (and **Stage 6** only when a driver upgrade is requested) on the clean OS before reinstalling heavy third-party apps so hardware and driver stability are validated without software clutter.
+5. **Restore after verification passes:** With user confirmation, restore the backed-up scripts, workflows, and configs, and re-link any VMs or large data archives kept on secondary drives.
+
 ### Stage 1: Read-Only Baseline & Event Log Audit
 Copy and run `scripts/baseline.ps1` and `scripts/check-events.ps1` (or collect the equivalent fields directly) to capture a strictly read-only snapshot and record the exact start timestamp and `LastBootUpTime` before loading the system:
 - **Platform & BIOS:** Windows edition/build, `LastBootUpTime`, motherboard model (`Win32_BaseBoard`), BIOS version/date (`Win32_BIOS`), CPU model/physical cores/logical threads (`Win32_Processor`).
