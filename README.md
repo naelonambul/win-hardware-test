@@ -23,12 +23,12 @@ Then read `C:\Tools\hwcheck\win-hardware-test\SKILL.md` and execute the workflow
 - **Stage 0 — Scope & Community Triage:** Checks known community failure modes for the target CPU, motherboard, memory (XMP/EXPO/ECC), GPU, PSU, and GPU driver releases before stressing.
 - **Optional — Clean OS Reinstall (Backup & Restore):** Inventories OS-drive-only configs, scripts, workflows, and SSH keys, confirms backup scope and target (secondary drive, USB, or NAS) with the user, verifies a non-destructive backup before formatting, validates hardware on the clean OS first, and restores configs afterward.
 - **Stage 1 — Read-Only Baseline & Event Log Audit:** Captures BIOS, CPU, RAM/ECC, GPU/PCIe link, storage health, and full-window Windows hardware error logs (`WHEA-Logger`, `Kernel-Power 41`, `BugCheck`, GPU resets).
-- **Optional — Fresh-OS Initial Driver Setup:** Uses Stage 1 hardware specs to install a community-vetted WHQL GPU driver first, then installs remaining chipset/NIC/BT/audio WHQL drivers via Windows' built-in Update COM API (`install-wu-drivers.ps1`, excluding display drivers by default) before a clean reboot.
-- **Stage 2 — Real Hardware Sensors:** Enables signed kernel sensor telemetry (`PawnIO` + `LibreHardwareMonitorLib.dll`) even in headless/locked Windows 11 sessions, and distinguishes valid `0` readings from missing sensors.
-- **Stage 3 — CPU & Motherboard Standalone:** Runs all-core sustained compute load + physical-core affinity boost/idle cycles (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.
-- **Stage 4 — GPU & PSU Transient Verification:** Runs sustained full GPU load and synchronized rapid-switch (`0% ↔ 100%`) step loads to screen PSU transient stability and PCIe link integrity.
-- **Stage 5 — Combined CPU + GPU Power Load:** Validates combined thermal headroom, case airflow, and power delivery.
-- **Stage 6 — Driver Upgrade & Post-Reboot Verification:** Selects community-vetted WHQL-certified releases, verifies Authenticode signatures and publisher, performs a clean reboot, and re-runs stress and `LastBootUpTime`-window event audits.
+- **Stage 2 — Mandatory Driver Gate (Before Stress Testing):** Automatically checks for missing/inbox GPU or motherboard drivers (`baseline.ps1` + `install-wu-drivers.ps1 -DryRun`). If drivers are missing, installs a community-vetted WHQL GPU driver first, installs remaining chipset/NIC/BT/audio WHQL drivers via Windows' built-in Update COM API (`install-wu-drivers.ps1`, excluding display drivers by default), and requires a clean reboot before any load test.
+- **Stage 3 — Real Hardware Sensors:** Enables signed kernel sensor telemetry (`PawnIO` + `LibreHardwareMonitorLib.dll`) even in headless/locked Windows 11 sessions, and distinguishes valid `0` readings from missing sensors.
+- **Stage 4 — CPU & Motherboard Standalone:** Runs all-core sustained compute load + physical-core affinity boost/idle cycles (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.
+- **Stage 5 — GPU & PSU Transient Verification:** Runs sustained full GPU load and synchronized rapid-switch (`0% ↔ 100%`) step loads to screen PSU transient stability and PCIe link integrity.
+- **Stage 6 — Combined CPU + GPU Power Load:** Validates combined thermal headroom, case airflow, and power delivery.
+- **Stage 7 — GPU Driver Upgrade & Post-Reboot Verification:** Selects community-vetted WHQL-certified releases, verifies Authenticode signatures and publisher, performs a clean reboot, and re-runs stress and `LastBootUpTime`-window event audits.
 
 ## Bundled PowerShell 5.1 Scripts
 

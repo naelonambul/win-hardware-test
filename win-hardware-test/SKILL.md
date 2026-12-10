@@ -51,7 +51,7 @@ When the user plans to format and clean-install Windows on the OS drive before o
    - Which items to back up (and which large, already-archived weights or caches can be skipped).
    - Where to place the backup (e.g., a secondary internal drive, external USB drive, or network share/NAS).
 3. **Copy and verify (non-destructive):** Copy the approved items into a timestamped backup folder without deleting originals, then verify the copied directory listing and file sizes before the user starts formatting.
-4. **Post-format SSH bring-up & clean-OS verification:** After the clean Windows install, enable OpenSSH Server (`sshd`). If using remote SSH, ask for explicit user approval before restoring `C:\ProgramData\ssh\administrators_authorized_keys`, then disable ACL inheritance on that file, grant Full Control to `BUILTIN\Administrators` and `SYSTEM` only, and verify the resulting ACL (`icacls`). Run **Stage 1–5** (and **Stage 6** only when a driver upgrade is requested) on the clean OS before reinstalling heavy third-party apps so hardware and driver stability are validated without software clutter.
+4. **Post-format SSH bring-up & clean-OS verification:** After the clean Windows install, enable OpenSSH Server (`sshd`). If using remote SSH, ask for explicit user approval before restoring `C:\ProgramData\ssh\administrators_authorized_keys`, then disable ACL inheritance on that file, grant Full Control to `BUILTIN\Administrators` and `SYSTEM` only, and verify the resulting ACL (`icacls`). Run **Stage 1–6** (including the mandatory **Stage 2** driver gate, and **Stage 7** only when a later driver upgrade is requested) on the clean OS before reinstalling heavy third-party apps so hardware and driver stability are validated without software clutter.
 5. **Restore after verification passes:** With user confirmation, restore the backed-up scripts, workflows, and configs, and re-link any VMs or large data archives kept on secondary drives.
 
 ### Stage 1: Read-Only Baseline & Event Log Audit
@@ -62,26 +62,28 @@ Copy and run `scripts/baseline.ps1` and `scripts/check-events.ps1` (or collect t
 - **Devices & Storage:** Any non-OK present PnP devices (`Get-PnpDevice`); disk health, temperature, wear, and uncorrected errors (`Get-PhysicalDisk`, `Get-StorageReliabilityCounter`).
 - **Full-Window Event Logs:** Query **all** `WHEA-Logger` events in the System log (do not filter out corrected PCIe events such as ID 17) and classify them afterward, alongside `Kernel-Power` (ID 41), `BugCheck`, and GPU driver resets (`nvlddmkm`, `amdkmdag`, `Display` 4101).
 
-### Optional: Fresh-OS Initial Driver Setup (After Reading Specs)
-When bringing up a freshly installed Windows OS where drivers are missing or generic (`Microsoft Basic Display Adapter`, missing chipset/LAN/Wi-Fi/BT/audio):
-1. **Use Stage 1 specs first:** Identify the exact GPU model, motherboard, and non-OK PnP devices from `scripts/baseline.ps1`.
-2. **Install the vetted GPU driver first:** Select a community-vetted WHQL-certified release for the GPU vendor's appropriate track (or use a verified local backup installer if already staged), verify Authenticode status (`Valid`) and publisher, and install silently.
-3. **Install remaining drivers via Windows Update COM API:** Run `scripts/install-wu-drivers.ps1 -DryRun` to preview missing chipset, LAN/Wi-Fi, Bluetooth, audio, and peripheral WHQL drivers, then run `scripts/install-wu-drivers.ps1` (which keeps `-ExcludeDisplay:$true` by default so Windows Update does not downgrade or overwrite the GPU driver just installed).
-4. **Reboot cleanly:** Perform a clean Windows reboot after driver installation completes, then continue to **Stage 2** and run stability verification from the fresh `LastBootUpTime`.
+### Stage 2: Mandatory Driver Gate (Before Any Stress Test)
+**Hard rule: Do NOT proceed to stress tests (Stages 4–6) while the GPU is on `Microsoft Basic Display Adapter` / an inbox Windows driver, or while motherboard/chipset/device drivers are missing.**
+1. Inspect `scripts/baseline.ps1` output (`GPU`, `Nvidia`/vendor CLI, `PresentDeviceIssues`) and run `scripts/install-wu-drivers.ps1 -DryRun` to check for missing drivers.
+2. **If GPU or motherboard/device drivers are missing, generic, or inbox-only:**
+   - **Step A — Install the vetted GPU driver first:** Select a community-vetted WHQL-certified release for the detected GPU vendor's appropriate track (or use a verified local backup installer if already staged), verify Authenticode status (`Valid`) and expected publisher, and install silently.
+   - **Step B — Install remaining drivers via Windows Update COM API:** Run `scripts/install-wu-drivers.ps1` (which keeps `-ExcludeDisplay:$true` by default so Windows Update does not downgrade or overwrite the vetted GPU driver just installed).
+   - **Step C — Clean reboot before stress testing:** Once drivers finish installing, perform a clean Windows reboot (if running locally inside an interactive Codex session, inform the user to reboot and resume the session afterward) and re-run `scripts/baseline.ps1` to confirm the new drivers and `LastBootUpTime` before enabling sensors or running any load test.
+3. **If all GPU and motherboard drivers are already installed and healthy:** Skip directly to Stage 3.
 
-### Stage 2: Enable Real Hardware Sensors
+### Stage 3: Enable Real Hardware Sensors
 - Confirm the session has Administrator privileges (`[Security.Principal.WindowsPrincipal]`).
 - **Headless/CLI (works even when the desktop is locked):** Standard WMI rarely exposes CPU/VRM/chipset sensors, and depending on driver version and Windows 11 security settings (such as HVCI / Memory Integrity), legacy `WinRing0` drivers may be blocked and return blank/zero readings. Install a signed kernel sensor backend (such as `namazso.PawnIO` via `winget`) paired with a compatible `LibreHardwareMonitorLib.dll` build, then run `scripts/read-sensors.ps1 -LhmPath <dir>` to read CPU package/die temp, package power, core clocks, VRM temp, chipset temp, chipset fan RPM, and `+12V` voltage.
 - **Interactive GUI (unlocked desktop only):** When the desktop is unlocked (`LogonUI` not active), `HWiNFO64` or `OCCT` (which bundles monitoring) can expose additional channels (`+12V`, hotspots) and interactive 3D tests. If `LogonUI` is active, stay in CLI mode.
 - Record the idle baseline for all validated sensors before applying any load.
 
-### Stage 3: CPU & Motherboard Standalone (GPU Idle)
+### Stage 4: CPU & Motherboard Standalone (GPU Idle)
 Keep the GPU idle to isolate CPU, cooler, VRM, and chipset behavior. Abort immediately on any computation/verification error, cooling/fan failure, or sustained temperature exceeding the CPU/board safe limit.
 1. **All-core sustained load (5–10 min):** Run a heavy multi-threaded compute test (`y-cruncher`, `Prime95`, or deterministic multi-thread compute) with a host-local timeout. Sample CPU temp, package power, clocks, VRM temp, chipset temp, and chipset fan RPM every 20–30 s. Check for thermal throttling or fan stagnation.
 2. **Per-core boost & idle-entry cycle:** Map affinity to each **physical core** (accounting for SMT siblings) and run a short compute burst followed by a brief idle pause (for example, 20 s load + 3 s idle) across all physical cores. Verify deterministic output accuracy. Note that brief pauses create an opportunity for idle-state entry; only residency counters confirm which C-states were reached.
-3. **Checkpoint Event Log:** Query all `WHEA-Logger` and `Kernel-Power 41` events immediately after Stage 3 before moving to the GPU.
+3. **Checkpoint Event Log:** Query all `WHEA-Logger` and `Kernel-Power 41` events immediately after Stage 4 before moving to the GPU.
 
-### Stage 4: GPU & PSU Transient Verification
+### Stage 5: GPU & PSU Transient Verification
 Keep the GPU at its default power limit unless the user explicitly requests a reduced limit first. Abort immediately on compute errors, driver resets, fan failure, or unsafe GPU temperatures.
 1. **Sustained full GPU load (3–5 min):** Run continuous heavy GPU compute or 3D load targeting the card's default power limit (for example, CUDA/DirectML/OpenCL FP16/FP32 GEMM or `OCCT 3D`) with a host-local timeout. Sample GPU temp, power draw, fan %, clocks, throttle reasons, and PCIe link gen/width every 15 s.
 2. **Rapid step / transient-spike load (3–5 min):**
@@ -90,16 +92,16 @@ Keep the GPU at its default power limit unless the user explicitly requests a re
    - Note that multi-second software telemetry (15 s intervals) is a short stability screen; it cannot resolve sub-millisecond rail droop or definitively diagnose a PSU protection trip.
 3. **If a shutdown or trip occurs:** Follow the PSU and GPU manuals to verify the recommended power connector and cable topology, then re-test with a stepped power limit (e.g., 85–90% TDP) or undervolt to establish the stable operating boundary.
 
-### Stage 5: Combined CPU + GPU Power Load (5 min)
+### Stage 6: Combined CPU + GPU Power Load (5 min)
 - Run full multi-thread CPU load and continuous full GPU load simultaneously for 5 minutes with host-local deadlines and the same abort criteria (compute error, cooling failure, unsafe temperature).
 - Sample CPU temp/power/clocks, VRM temp, chipset temp/fan RPM, `+12V` (if available), and GPU temp/power/fan/clocks/PCIe every 20 s.
 - Confirm case airflow handles combined heat (especially chipset and VRM temps under GPU exhaust) without thermal throttling, PCIe link downgrade, or instability.
 
-### Stage 6: GPU Driver Upgrade & Post-Reboot Verification (When Requested)
+### Stage 7: GPU Driver Upgrade & Post-Reboot Verification (When Requested)
 1. Pick a community-vetted stable WHQL-certified driver release for the GPU vendor's appropriate track (for example, Studio or proven Game Ready on NVIDIA, PRO Edition or Adrenalin on AMD, or Intel Arc Graphics, rather than an unvetted brand-new release with active regressions).
 2. Download only from the official vendor domain and verify both `Get-AuthenticodeSignature` status (`Valid`) **and** the expected publisher. Confirm exact silent switches and success/reboot exit codes against the specific installer package before running it.
 3. **Reboot cleanly** after installation completes.
-4. Once back online, confirm the active driver version, idle state, and GPU compute runtime (CUDA/DirectML/OpenCL), then re-run **Stage 4 (rapid switch)** and **Stage 5 (combined load)** and audit the Windows System Event Log from **`LastBootUpTime`** through teardown.
+4. Once back online, confirm the active driver version, idle state, and GPU compute runtime (CUDA/DirectML/OpenCL), then re-run **Stage 5 (rapid switch)** and **Stage 6 (combined load)** and audit the Windows System Event Log from **`LastBootUpTime`** through teardown.
 
 ## Teardown & Reporting
 
