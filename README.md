@@ -9,6 +9,7 @@ A hardware-agnostic agent skill for bring-up, stability, thermal, PSU transient,
 - **Stage 0 — Scope & Community Triage:** Checks known community failure modes for the target CPU, motherboard, memory (XMP/EXPO/ECC), GPU, PSU, and GPU driver releases before stressing.
 - **Optional — Clean OS Reinstall (Backup & Restore):** Inventories OS-drive-only configs, scripts, workflows, and SSH keys, confirms backup scope and target (secondary drive, USB, or NAS) with the user, verifies a non-destructive backup before formatting, validates hardware on the clean OS first, and restores configs afterward.
 - **Stage 1 — Read-Only Baseline & Event Log Audit:** Captures BIOS, CPU, RAM/ECC, GPU/PCIe link, storage health, and full-window Windows hardware error logs (`WHEA-Logger`, `Kernel-Power 41`, `BugCheck`, GPU resets).
+- **Optional — Fresh-OS Initial Driver Setup:** Uses Stage 1 hardware specs to install a community-vetted WHQL GPU driver first, then installs remaining chipset/NIC/BT/audio WHQL drivers via Windows' built-in Update COM API (`install-wu-drivers.ps1`, excluding display drivers by default) before a clean reboot.
 - **Stage 2 — Real Hardware Sensors:** Enables signed kernel sensor telemetry (`PawnIO` + `LibreHardwareMonitorLib.dll`) even in headless/locked Windows 11 sessions, and distinguishes valid `0` readings from missing sensors.
 - **Stage 3 — CPU & Motherboard Standalone:** Runs all-core sustained compute load + physical-core affinity boost/idle cycles (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.
 - **Stage 4 — GPU & PSU Transient Verification:** Runs sustained full GPU load and synchronized rapid-switch (`0% ↔ 100%`) step loads to screen PSU transient stability and PCIe link integrity.
@@ -22,6 +23,7 @@ Works immediately on a freshly installed Windows 10/11 PC with zero pre-installe
 - [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — Read-only OS, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and Administrator check (`-Json` supported).
 - [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — Full-window System Event Log audit for all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, and `Display 4101` (`-Since`, `-Until`, `-Json`).
 - [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — Recursive CPU, VRM, chipset, fan RPM, `+12V`, and GPU sensor reader via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi` (`-LhmPath`, `-Json`).
+- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — Built-in Windows Update COM API driver installer with zero external modules; skips display drivers by default (`-ExcludeDisplay`, `-DryRun`, `-Json`).
 
 ## Installation
 

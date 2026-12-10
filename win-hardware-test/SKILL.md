@@ -13,6 +13,7 @@ Designed to run immediately on a **freshly installed Windows 10/11 PC** as soon 
 - `scripts/baseline.ps1` (`-Json`): read-only platform, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and admin check.
 - `scripts/check-events.ps1` (`-Since`, `-Until`, `-Json`): full-window Windows System Event Log audit (all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101`), defaulting to `LastBootUpTime` through now.
 - `scripts/read-sensors.ps1` (`-LhmPath`, `-Json`): recursive CPU/VRM/chipset/fan/`+12V`/GPU telemetry via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi`.
+- `scripts/install-wu-drivers.ps1` (`-ExcludeDisplay`, `-DryRun`, `-Json`): installs missing WHQL drivers via Windows' built-in Update COM API (`Microsoft.Update.Session`) with zero external modules; excludes Display/GPU drivers by default so a vetted GPU driver is not overwritten.
 
 Execution modes:
 1. **Primary — Local Windows session (Recommended):** Once Windows is installed and internet is connected, run the agent directly on the Windows PC in an elevated Administrator terminal (for example, `codex --yolo`). No SSH setup is needed, and an unlocked desktop also allows optional GUI tools (`OCCT`, `HWiNFO64`).
@@ -60,6 +61,13 @@ Copy and run `scripts/baseline.ps1` and `scripts/check-events.ps1` (or collect t
 - **GPU & PCIe:** GPU model, driver version/date (`Win32_VideoController` + vendor CLI such as `nvidia-smi`), idle power/P-state, default/min/max power limits, and current vs. max PCIe generation and lane width.
 - **Devices & Storage:** Any non-OK present PnP devices (`Get-PnpDevice`); disk health, temperature, wear, and uncorrected errors (`Get-PhysicalDisk`, `Get-StorageReliabilityCounter`).
 - **Full-Window Event Logs:** Query **all** `WHEA-Logger` events in the System log (do not filter out corrected PCIe events such as ID 17) and classify them afterward, alongside `Kernel-Power` (ID 41), `BugCheck`, and GPU driver resets (`nvlddmkm`, `amdkmdag`, `Display` 4101).
+
+### Optional: Fresh-OS Initial Driver Setup (After Reading Specs)
+When bringing up a freshly installed Windows OS where drivers are missing or generic (`Microsoft Basic Display Adapter`, missing chipset/LAN/Wi-Fi/BT/audio):
+1. **Use Stage 1 specs first:** Identify the exact GPU model, motherboard, and non-OK PnP devices from `scripts/baseline.ps1`.
+2. **Install the vetted GPU driver first:** Select a community-vetted WHQL-certified release for the GPU vendor's appropriate track (or use a verified local backup installer if already staged), verify Authenticode status (`Valid`) and publisher, and install silently.
+3. **Install remaining drivers via Windows Update COM API:** Run `scripts/install-wu-drivers.ps1 -DryRun` to preview missing chipset, LAN/Wi-Fi, Bluetooth, audio, and peripheral WHQL drivers, then run `scripts/install-wu-drivers.ps1` (which keeps `-ExcludeDisplay:$true` by default so Windows Update does not downgrade or overwrite the GPU driver just installed).
+4. **Reboot cleanly:** Perform a clean Windows reboot after driver installation completes, then continue to **Stage 2** and run stability verification from the fresh `LastBootUpTime`.
 
 ### Stage 2: Enable Real Hardware Sensors
 - Confirm the session has Administrator privileges (`[Security.Principal.WindowsPrincipal]`).

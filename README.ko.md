@@ -9,6 +9,7 @@
 - **Stage 0 — 사전 범위 정리 및 커뮤니티 사례 조사:** 부하를 걸기 전에 대상 CPU·메인보드·메모리(XMP/EXPO/ECC)·GPU·파워·드라이버의 알려진 이슈를 먼저 확인합니다.
 - **선택 — 클린 설치(포맷) 전 백업 및 사후 복원:** OS 드라이브에만 있는 설정·스크립트·워크플로·SSH 키를 조사해 사용자에게 백업 항목과 저장 위치(보조 드라이브·USB·NAS 등)를 확인한 뒤 원본 유지 복사·검증 → 클린 OS에서 하드웨어 검증 → 검증 통과 후 복원까지 안내합니다.
 - **Stage 1 — 읽기 전용 기준선 및 이벤트 로그 감사:** BIOS, CPU, 메모리/ECC, GPU/PCIe 링크, 스토리지 상태와 전체 구간 Windows 하드웨어 오류 로그(`WHEA-Logger` 전체 ID, `Kernel-Power 41`, `BugCheck`, GPU 리셋)를 점검합니다.
+- **선택 — 클린 OS 초기 드라이버 자동 세팅:** Stage 1에서 읽은 사양을 바탕으로 커뮤니티 검증 WHQL GPU 드라이버를 먼저 설치하고, 나머지 칩셋·네트워크·블루투스·오디오 드라이버는 Windows 내장 Update COM API(`install-wu-drivers.ps1`, 기본값으로 디스플레이 드라이버 제외)로 일괄 설치한 뒤 클린 재부팅합니다.
 - **Stage 2 — 실제 센서 활성화:** Windows 11 잠금 화면·CLI 환경에서도 서명된 커널 센서 백엔드(`PawnIO` + `LibreHardwareMonitorLib.dll`)로 CPU·VRM·칩셋 온도 및 팬 RPM을 읽고, 정상 `0`값(제로팬 등)과 누락 센서를 구분합니다.
 - **Stage 3 — CPU + 메인보드 단독 검증 (GPU 유휴):** 올코어 지속 부하 + 물리 코어별 어피니티 부스트/유휴 순환(중고 CPU의 저부하 `WHEA 18` 검출)과 VRM·칩셋 쿨링을 확인합니다.
 - **Stage 4 — GPU + 파워 순시 피크 검증:** 연속 풀로드 및 동기화 기반 초고속 스위치 부하(`0% ↔ 100%`)로 파워 트립 여부와 PCIe 링크 유지를 검증합니다.
@@ -22,6 +23,7 @@ Windows 10/11을 새로 설치한 직후 Python·Node.js·별도 모듈 없이 �
 - [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — OS, BIOS, CPU, 메모리/ECC, GPU, PnP, 스토리지 SMART, 잠금 화면(`LogonUI`), 관리자 권한 읽기 전용 기준선 수집 (`-Json` 지원)
 - [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — 부팅 시점(`LastBootUpTime`)부터 현재까지 전체 구간 `WHEA-Logger`(전체 ID 분류), `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101` 감사 (`-Since`, `-Until`, `-Json`)
 - [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — `LibreHardwareMonitorLib.dll`(`PawnIO`) 및 `nvidia-smi` 기반 CPU·VRM·칩셋·팬 RPM·`+12V`·GPU 센서 조회 (`-LhmPath`, `-Json`)
+- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — 외부 모듈 없이 Windows 내장 Update COM API로 누락된 WHQL 드라이버 일괄 설치 (기본값으로 디스플레이 드라이버 제외, `-ExcludeDisplay`, `-DryRun`, `-Json`)
 
 ## 설치
 
