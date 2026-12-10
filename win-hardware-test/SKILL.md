@@ -21,7 +21,7 @@ Execution modes:
 
 Common prerequisites:
 - **Administrator privileges:** Required for kernel sensor drivers, full Event Log queries, and silent driver installation; Administrators also hold the `Shut down the system` right needed for clean reboots by default.
-- **Internet access:** Required for `winget` / PowerShell downloads of sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), portable stress tools (`y-cruncher`, `FurMark` / `OCCT`, or a portable GPU compute runtime if none is installed), and official GPU drivers.
+- **Internet access:** Required for `winget` / PowerShell downloads of sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), standard stress tools (`y-cruncher`, `Prime95`, `OCCT`, `FurMark`), and official GPU drivers.
 - *(Optional, for PSU-trip recovery)* **BIOS `Restore on AC Power Loss: Power On`** paired with a remotely controllable smart plug.
 
 ## Core Principles
@@ -89,16 +89,16 @@ Keep the GPU idle to isolate CPU, cooler, VRM, and chipset behavior. Abort immed
 3. **Checkpoint Event Log:** Query all `WHEA-Logger` and `Kernel-Power 41` events immediately after Stage 4 before moving to the GPU.
 
 ### Stage 5: GPU & PSU Transient Verification
-Keep the GPU at its default power limit unless the user explicitly requests a reduced limit first. Abort immediately on compute errors, driver resets, fan failure, or unsafe GPU temperatures.
-1. **Sustained full GPU load (3–5 min):** Run continuous heavy GPU compute or 3D load targeting the card's default power limit (for example, CUDA/DirectML/OpenCL FP16/FP32 GEMM or `OCCT 3D`) with a host-local timeout. Sample GPU temp, power draw, fan %, clocks, throttle reasons, and PCIe link gen/width every 15 s.
+Keep the GPU at its default power limit unless the user explicitly requests a reduced limit first. Abort immediately on rendering/compute errors, driver resets, fan failure, or unsafe GPU temperatures.
+1. **Sustained full GPU load (3–5 min):** Run a standard Windows GPU stress tool (`OCCT 3D` or `FurMark`) targeting the card's default power limit with a host-local timeout/duration limit. Sample GPU temp, power draw, fan %, clocks, throttle reasons, and PCIe link gen/width every 15 s.
 2. **Rapid step / transient-spike load (3–5 min):**
-   - **CLI (headless):** Alternate ~150–250 ms of 100% GPU compute bursts with ~150–250 ms of idle (`0% ↔ 100%`) for 400+ cycles. Always synchronize/drain queued GPU work **before** timing the idle interval, and report the **achieved burst/idle cadence**.
-   - **GUI (unlocked desktop):** `OCCT 3D Adaptive` in `Switch` mode (and optionally `Variable` mode and `VRAM` test) provides sub-second 3D pipeline transitions.
+   - **Unlocked desktop (Primary):** Run **`OCCT 3D Adaptive` in `Switch` mode** (and optionally `Variable` mode and `VRAM` test) to drive sub-second 3D pipeline transitions across the GPU's voltage/clock curve.
+   - **Headless/CLI fallback:** If running remotely with a locked desktop (`LogonUI` active), run repeated timed `FurMark` CLI bursts (`--max-time`) with brief idle pauses between runs, reporting the achieved burst/idle cadence.
    - Note that multi-second software telemetry (15 s intervals) is a short stability screen; it cannot resolve sub-millisecond rail droop or definitively diagnose a PSU protection trip.
 3. **If a shutdown or trip occurs:** Follow the PSU and GPU manuals to verify the recommended power connector and cable topology, then re-test with a stepped power limit (e.g., 85–90% TDP) or undervolt to establish the stable operating boundary.
 
 ### Stage 6: Combined CPU + GPU Power Load (5 min)
-- Run full multi-thread CPU load and continuous full GPU load simultaneously for 5 minutes with host-local deadlines and the same abort criteria (compute error, cooling failure, unsafe temperature).
+- Run **`OCCT Power`** (in an unlocked local session) or run `y-cruncher`/`Prime95` (full multi-thread CPU) alongside `FurMark` simultaneously for 5 minutes with host-local deadlines and the same abort criteria (compute/render error, cooling failure, unsafe temperature).
 - Sample CPU temp/power/clocks, VRM temp, chipset temp/fan RPM, `+12V` (if available), and GPU temp/power/fan/clocks/PCIe every 20 s.
 - Confirm case airflow handles combined heat (especially chipset and VRM temps under GPU exhaust) without thermal throttling, PCIe link downgrade, or instability.
 
@@ -106,7 +106,7 @@ Keep the GPU at its default power limit unless the user explicitly requests a re
 1. Run the same **two-step community check** from Stage 2 Step A (find candidate + mandatory regression/rollback check on that exact version) to pick a vetted WHQL-certified driver release for the GPU vendor's appropriate track (for example, Studio or proven Game Ready on NVIDIA, PRO Edition or Adrenalin on AMD, or Intel Arc Graphics), automatically rejecting brand-new releases with active widespread regressions.
 2. Download only from the official vendor domain and verify both `Get-AuthenticodeSignature` status (`Valid`) **and** the expected publisher. Confirm exact silent switches and success/reboot exit codes against the specific installer package before running it.
 3. **Reboot cleanly** after installation completes.
-4. Once back online, confirm the active driver version, idle state, and GPU compute runtime (CUDA/DirectML/OpenCL), then re-run **Stage 5 (rapid switch)** and **Stage 6 (combined load)** and audit the Windows System Event Log from **`LastBootUpTime`** through teardown.
+4. Once back online, confirm the active driver version, idle state, and PCIe link, then re-run **Stage 5 (rapid switch)** and **Stage 6 (combined load)** and audit the Windows System Event Log from **`LastBootUpTime`** through teardown.
 
 ## Teardown & Reporting
 

@@ -26,8 +26,8 @@ Then read `C:\Tools\hwcheck\win-hardware-test\SKILL.md` and execute the workflow
 - **Stage 2 — Mandatory Driver Gate (Before Stress Testing):** Automatically checks for missing/inbox GPU or motherboard drivers (`baseline.ps1` + `install-wu-drivers.ps1 -DryRun`). If drivers are missing, installs a community-vetted WHQL GPU driver first, installs remaining chipset/NIC/BT/audio WHQL drivers via Windows' built-in Update COM API (`install-wu-drivers.ps1`, excluding display drivers by default), and requires a clean reboot before any load test.
 - **Stage 3 — Real Hardware Sensors:** Enables signed kernel sensor telemetry (`PawnIO` + `LibreHardwareMonitorLib.dll`) even in headless/locked Windows 11 sessions, and distinguishes valid `0` readings from missing sensors.
 - **Stage 4 — CPU & Motherboard Standalone:** Runs all-core sustained compute load + physical-core affinity boost/idle cycles (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.
-- **Stage 5 — GPU & PSU Transient Verification:** Runs sustained full GPU load and synchronized rapid-switch (`0% ↔ 100%`) step loads to screen PSU transient stability and PCIe link integrity.
-- **Stage 6 — Combined CPU + GPU Power Load:** Validates combined thermal headroom, case airflow, and power delivery.
+- **Stage 5 — GPU & PSU Transient Verification:** Runs sustained full GPU load (`OCCT 3D` / `FurMark`) and rapid transient-spike switching (`OCCT 3D Adaptive: Switch`) to screen PSU transient stability and PCIe link integrity.
+- **Stage 6 — Combined CPU + GPU Power Load:** Runs `OCCT Power` (or simultaneous `y-cruncher` + `FurMark`) to validate combined thermal headroom, case airflow, and power delivery.
 - **Stage 7 — GPU Driver Upgrade & Post-Reboot Verification:** Selects community-vetted WHQL-certified releases, verifies Authenticode signatures and publisher, performs a clean reboot, and re-runs stress and `LastBootUpTime`-window event audits.
 
 ## Bundled PowerShell 5.1 Scripts
