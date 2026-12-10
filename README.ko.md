@@ -40,12 +40,11 @@ ln -s "$(pwd)/win-hardware-test/win-hardware-test" ~/.agents/skills/win-hardware
 
 ## 사전 준비
 
-- **Windows PC 내부에서 직접 실행:** 관리자 권한 세션에서 바로 실행 (SSH 불필요).
-- **외부 장비(Mac 등)에서 원격 실행:**
+- **기본(권장) — Windows PC 내부 로컬 실행:** Windows 설치 직후 인터넷만 연결되면 해당 PC에 Codex를 바로 설치해 관리자 터미널에서 `codex --yolo`로 실행합니다. 별도 OpenSSH 설정이 필요 없고, 데스크톱 잠금 없이 `OCCT`·`HWiNFO64` GUI도 함께 쓸 수 있습니다.
+- **선택 — 외부 장비(Mac 등)에서 원격 실행:**
   1. Windows에 **OpenSSH Server** 설치·자동 시작(`sshd`) 및 방화벽 22번 포트 허용
   2. **관리자 권한** SSH 접속 (관리자 공개키 인증은 `C:\ProgramData\ssh\administrators_authorized_keys` 사용)
-  3. **인터넷 연결** (`winget` 및 공식 드라이버 다운로드용)
-  4. *(선택)* 원격 파워 트립 복구용 **BIOS `Restore on AC Power Loss: Power On`** + 스마트 플러그
+- **공통 조건:** **관리자 권한**, **인터넷 연결**(`winget` 및 공식 드라이버 다운로드용), *(선택)* 파워 트립 복구용 **BIOS `Restore on AC Power Loss: Power On`** + 스마트 플러그
 
 ## 라이선스
 

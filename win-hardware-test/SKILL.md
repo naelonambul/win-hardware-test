@@ -9,16 +9,19 @@ Use this workflow to verify any newly assembled, upgraded, or used-parts Windows
 
 ## Execution Modes & Prerequisites
 
-Run this workflow either **locally** in an elevated Windows session (no SSH required) or **remotely over SSH** from another machine on a **freshly installed Windows 10/11 PC**—no pre-installed Python, Node.js, or extra PowerShell modules are required. Built-in Windows PowerShell 5.1 helper scripts are bundled in `scripts/`:
+Designed to run immediately on a **freshly installed Windows 10/11 PC** as soon as internet is connected—no pre-installed Python, Node.js, or extra PowerShell modules are required. Built-in Windows PowerShell 5.1 helper scripts are bundled in `scripts/`:
 - `scripts/baseline.ps1` (`-Json`): read-only platform, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and admin check.
 - `scripts/check-events.ps1` (`-Since`, `-Until`, `-Json`): full-window Windows System Event Log audit (all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101`), defaulting to `LastBootUpTime` through now.
 - `scripts/read-sensors.ps1` (`-LhmPath`, `-Json`): recursive CPU/VRM/chipset/fan/`+12V`/GPU telemetry via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi`.
 
-Prerequisites:
-1. **Remote SSH setup (when running from another machine):** **OpenSSH Server** installed, running, set to automatic startup (`sshd`), and allowed on firewall port 22.
-2. **Administrator privileges:** Required for kernel sensor drivers, full Event Log queries, and silent driver installation; Administrators also hold the `Shut down the system` right needed for clean reboots by default. Note that Administrator public-key logins on Windows OpenSSH use `C:\ProgramData\ssh\administrators_authorized_keys` with restricted ACLs.
-3. **Internet access:** Required for `winget` / PowerShell downloads of sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), portable stress tools (`y-cruncher`, `FurMark` / `OCCT`, or a portable Python/PyTorch runtime if none is installed), and official GPU drivers.
-4. *(Optional, for remote PSU-trip recovery)* **BIOS `Restore on AC Power Loss: Power On`** paired with a remotely controllable smart plug.
+Execution modes:
+1. **Primary — Local Windows session (Recommended):** Once Windows is installed and internet is connected, run the agent directly on the Windows PC in an elevated Administrator terminal (for example, `codex --yolo`). No SSH setup is needed, and an unlocked desktop also allows optional GUI tools (`OCCT`, `HWiNFO64`).
+2. **Optional — Remote over OpenSSH:** If driving the PC from another machine (e.g., macOS/Linux), install and start **OpenSSH Server** (`sshd` set to automatic startup, firewall TCP 22 allowed) with Administrator access (Windows OpenSSH Administrator public-key logins use `C:\ProgramData\ssh\administrators_authorized_keys` with restricted ACLs).
+
+Common prerequisites:
+- **Administrator privileges:** Required for kernel sensor drivers, full Event Log queries, and silent driver installation; Administrators also hold the `Shut down the system` right needed for clean reboots by default.
+- **Internet access:** Required for `winget` / PowerShell downloads of sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), portable stress tools (`y-cruncher`, `FurMark` / `OCCT`, or a portable GPU compute runtime if none is installed), and official GPU drivers.
+- *(Optional, for PSU-trip recovery)* **BIOS `Restore on AC Power Loss: Power On`** paired with a remotely controllable smart plug.
 
 ## Core Principles
 

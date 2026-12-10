@@ -40,12 +40,11 @@ ln -s "$(pwd)/win-hardware-test/win-hardware-test" ~/.agents/skills/win-hardware
 
 ## Prerequisites
 
-- **Local execution on Windows:** Run directly in an elevated Windows session (no SSH required).
-- **Remote execution from another machine (e.g., macOS / Linux):**
+- **Primary — Local execution on Windows (Recommended):** As soon as Windows is installed and internet is connected, install Codex (or your coding agent) on the Windows PC and run it in an elevated Administrator terminal (for example, `codex --yolo`). No SSH setup is required.
+- **Optional — Remote execution from another machine (e.g., macOS / Linux):**
   1. Enable **OpenSSH Server** (`sshd` set to automatic startup, firewall TCP 22 allowed).
   2. Connect with **Administrator** privileges (public-key auth for Administrators uses `C:\ProgramData\ssh\administrators_authorized_keys`).
-  3. Ensure **internet access** for `winget` / official vendor downloads.
-  4. *(Optional)* Configure **BIOS `Restore on AC Power Loss: Power On`** with a smart plug for remote power-cycle recovery.
+- **Common requirements:** **Administrator** privileges, **internet access** (for `winget` and official vendor downloads), and optionally **BIOS `Restore on AC Power Loss: Power On`** with a smart plug for PSU-trip recovery.
 
 ## License
 
