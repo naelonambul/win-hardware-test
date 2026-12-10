@@ -63,13 +63,13 @@ Copy and run `scripts/baseline.ps1` and `scripts/check-events.ps1` (or collect t
 - **Full-Window Event Logs:** Query **all** `WHEA-Logger` events in the System log (do not filter out corrected PCIe events such as ID 17) and classify them afterward, alongside `Kernel-Power` (ID 41), `BugCheck`, and GPU driver resets (`nvlddmkm`, `amdkmdag`, `Display` 4101).
 
 ### Stage 2: Mandatory Driver Gate (Before Any Stress Test)
-**Hard rule: Do NOT proceed to stress tests (Stages 4–6) while the GPU is on `Microsoft Basic Display Adapter` / an inbox Windows driver, or while motherboard/chipset/device drivers are missing.**
+**Hard rule: Do NOT proceed to stress tests (Stages 4–6) while the GPU is on `Microsoft Basic Display Adapter` or an older Windows-Update driver than the current community-vetted stable WHQL release, or while motherboard/chipset/device drivers are missing.**
 1. Inspect `scripts/baseline.ps1` output (`GPU`, `Nvidia`/vendor CLI, `PresentDeviceIssues`) and run `scripts/install-wu-drivers.ps1 -DryRun` to check for missing drivers.
-2. **If GPU or motherboard/device drivers are missing, generic, or inbox-only:**
-   - **Step A — Install the vetted GPU driver first:** Select a community-vetted WHQL-certified release for the detected GPU vendor's appropriate track (or use a verified local backup installer if already staged), verify Authenticode status (`Valid`) and expected publisher, and install silently.
-   - **Step B — Install remaining drivers via Windows Update COM API:** Run `scripts/install-wu-drivers.ps1` (which keeps `-ExcludeDisplay:$true` by default so Windows Update does not downgrade or overwrite the vetted GPU driver just installed).
-   - **Step C — Clean reboot before stress testing:** Once drivers finish installing, perform a clean Windows reboot (if running locally inside an interactive Codex session, inform the user to reboot and resume the session afterward) and re-run `scripts/baseline.ps1` to confirm the new drivers and `LastBootUpTime` before enabling sensors or running any load test.
-3. **If all GPU and motherboard drivers are already installed and healthy:** Skip directly to Stage 3.
+2. **Step A — Check & install the vetted GPU driver first:** Do **not** assume an existing vendor GPU driver is current—fresh Windows 11 installs automatically pull an older driver via Windows Update. Compare the installed GPU driver version and date against the current **community-vetted stable WHQL release** identified in Stage 0:
+   - Unless the installed GPU driver **already matches** that community-vetted stable WHQL release (or the user explicitly says to keep the current version), install the vetted WHQL release first (download from the official vendor domain or use a verified local backup installer if staged, verify Authenticode status `Valid` and expected publisher, and install silently).
+3. **Step B — Install remaining drivers via Windows Update COM API:** If `PresentDeviceIssues` is non-empty or `install-wu-drivers.ps1 -DryRun` finds missing chipset, LAN/Wi-Fi, Bluetooth, audio, or peripheral WHQL drivers, run `scripts/install-wu-drivers.ps1` (which keeps `-ExcludeDisplay:$true` by default so Windows Update does not downgrade or overwrite the vetted GPU driver just installed).
+4. **Step C — Clean reboot before stress testing:** If Step A or Step B installed any driver, perform a clean Windows reboot (if running locally inside an interactive Codex session, inform the user to reboot and resume the session afterward) and re-run `scripts/baseline.ps1` to confirm the new drivers and `LastBootUpTime` before enabling sensors or running any load test.
+5. **Only skip to Stage 3** when the GPU driver already matches the vetted stable WHQL release and no motherboard/device drivers are missing.
 
 ### Stage 3: Enable Real Hardware Sensors
 - Confirm the session has Administrator privileges (`[Security.Principal.WindowsPrincipal]`).
