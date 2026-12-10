@@ -4,6 +4,20 @@
 
 새로 조립하거나 업그레이드한 PC, 또는 중고 부품(CPU·메인보드·GPU)을 넣은 **Windows + 외장 GPU PC**의 초기 안정성·발열·파워 순시 피크·드라이버 검증을 특정 하드웨어에 종속되지 않게 수행하는 에이전트 스킬입니다.
 
+## AI 에이전트 바로 실행 (설치 없이 원샷 부트스트랩)
+
+새로 설치한 Windows PC에서 `git`이나 `node` 없이 `codex --yolo` 등에 **`naelonambul/win-hardware-test` 여기 들어가서 그대로 해줘**라고 지시하면, 에이전트가 내장 PowerShell 5.1로 바로 레포를 받아 [`win-hardware-test/SKILL.md`](win-hardware-test/SKILL.md)와 번들 스크립트를 실행할 수 있습니다:
+
+```powershell
+$dst = "C:\Tools\hwcheck\win-hardware-test"
+New-Item -ItemType Directory -Force "C:\Tools\hwcheck" | Out-Null
+curl.exe -fSL -o "$env:TEMP\win-hardware-test.zip" https://github.com/naelonambul/win-hardware-test/archive/refs/heads/main.zip
+Expand-Archive "$env:TEMP\win-hardware-test.zip" "$env:TEMP\wht" -Force
+Copy-Item "$env:TEMP\wht\win-hardware-test-main\win-hardware-test" $dst -Recurse -Force
+```
+
+압축 해제 후 `C:\Tools\hwcheck\win-hardware-test\SKILL.md`를 읽고 `scripts\` 폴더의 PowerShell 스크립트로 절차를 진행합니다.
+
 ## 주요 검증 단계
 
 - **Stage 0 — 사전 범위 정리 및 커뮤니티 사례 조사:** 부하를 걸기 전에 대상 CPU·메인보드·메모리(XMP/EXPO/ECC)·GPU·파워·드라이버의 알려진 이슈를 먼저 확인합니다.

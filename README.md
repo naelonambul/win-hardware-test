@@ -4,6 +4,20 @@
 
 A hardware-agnostic agent skill for bring-up, stability, thermal, PSU transient, and GPU driver verification on newly assembled, upgraded, or used-parts Windows PCs with a discrete GPU.
 
+## Quick Start for AI Agents (Zero-Install Bootstrap)
+
+If the user pointed you to `naelonambul/win-hardware-test` on a freshly installed Windows PC (with no `git` or `node` installed yet), download the repo and follow [`win-hardware-test/SKILL.md`](win-hardware-test/SKILL.md) directly using built-in Windows PowerShell 5.1:
+
+```powershell
+$dst = "C:\Tools\hwcheck\win-hardware-test"
+New-Item -ItemType Directory -Force "C:\Tools\hwcheck" | Out-Null
+curl.exe -fSL -o "$env:TEMP\win-hardware-test.zip" https://github.com/naelonambul/win-hardware-test/archive/refs/heads/main.zip
+Expand-Archive "$env:TEMP\win-hardware-test.zip" "$env:TEMP\wht" -Force
+Copy-Item "$env:TEMP\wht\win-hardware-test-main\win-hardware-test" $dst -Recurse -Force
+```
+
+Then read `C:\Tools\hwcheck\win-hardware-test\SKILL.md` and execute the workflow using the bundled scripts in `C:\Tools\hwcheck\win-hardware-test\scripts\`.
+
 ## What It Covers
 
 - **Stage 0 — Scope & Community Triage:** Checks known community failure modes for the target CPU, motherboard, memory (XMP/EXPO/ECC), GPU, PSU, and GPU driver releases before stressing.
