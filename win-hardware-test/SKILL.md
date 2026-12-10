@@ -9,10 +9,15 @@ Use this workflow to verify any newly assembled, upgraded, or used-parts Windows
 
 ## Execution Modes & Prerequisites
 
-Run this workflow either **locally** in an elevated Windows session (no SSH required) or **remotely over SSH** from another machine:
+Run this workflow either **locally** in an elevated Windows session (no SSH required) or **remotely over SSH** from another machine on a **freshly installed Windows 10/11 PC**—no pre-installed Python, Node.js, or extra PowerShell modules are required. Built-in Windows PowerShell 5.1 helper scripts are bundled in `scripts/`:
+- `scripts/baseline.ps1` (`-Json`): read-only platform, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and admin check.
+- `scripts/check-events.ps1` (`-Since`, `-Until`, `-Json`): full-window Windows System Event Log audit (all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101`), defaulting to `LastBootUpTime` through now.
+- `scripts/read-sensors.ps1` (`-LhmPath`, `-Json`): recursive CPU/VRM/chipset/fan/`+12V`/GPU telemetry via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi`.
+
+Prerequisites:
 1. **Remote SSH setup (when running from another machine):** **OpenSSH Server** installed, running, set to automatic startup (`sshd`), and allowed on firewall port 22.
 2. **Administrator privileges:** Required for kernel sensor drivers, full Event Log queries, and silent driver installation; Administrators also hold the `Shut down the system` right needed for clean reboots by default. Note that Administrator public-key logins on Windows OpenSSH use `C:\ProgramData\ssh\administrators_authorized_keys` with restricted ACLs.
-3. **Internet access:** Required for `winget` / PowerShell downloads of sensors, stress tools, and official GPU drivers.
+3. **Internet access:** Required for `winget` / PowerShell downloads of sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), portable stress tools (`y-cruncher`, `FurMark` / `OCCT`, or a portable Python/PyTorch runtime if none is installed), and official GPU drivers.
 4. *(Optional, for remote PSU-trip recovery)* **BIOS `Restore on AC Power Loss: Power On`** paired with a remotely controllable smart plug.
 
 ## Core Principles
@@ -36,7 +41,7 @@ Run this workflow either **locally** in an elevated Windows session (no SSH requ
 - Stop non-essential workloads (VMs, local AI servers, heavy background sync) before starting tests.
 
 ### Stage 1: Read-Only Baseline & Event Log Audit
-Collect a strictly read-only snapshot and record the exact start timestamp and `LastBootUpTime` before loading the system:
+Copy and run `scripts/baseline.ps1` and `scripts/check-events.ps1` (or collect the equivalent fields directly) to capture a strictly read-only snapshot and record the exact start timestamp and `LastBootUpTime` before loading the system:
 - **Platform & BIOS:** Windows edition/build, `LastBootUpTime`, motherboard model (`Win32_BaseBoard`), BIOS version/date (`Win32_BIOS`), CPU model/physical cores/logical threads (`Win32_Processor`).
 - **Memory & ECC:** DIMM slots, capacity, configured speed, and data/total width (`Win32_PhysicalMemory`). Report **firmware-advertised ECC capability** (`Win32_PhysicalMemoryArray.MemoryErrorCorrection`) separately from **verified runtime ECC operation** (such as Windows WHEA corrected-memory reporting).
 - **GPU & PCIe:** GPU model, driver version/date (`Win32_VideoController` + vendor CLI such as `nvidia-smi`), idle power/P-state, default/min/max power limits, and current vs. max PCIe generation and lane width.
@@ -45,7 +50,7 @@ Collect a strictly read-only snapshot and record the exact start timestamp and `
 
 ### Stage 2: Enable Real Hardware Sensors
 - Confirm the session has Administrator privileges (`[Security.Principal.WindowsPrincipal]`).
-- **Headless/CLI (works even when the desktop is locked):** Standard WMI rarely exposes CPU/VRM/chipset sensors, and depending on driver version and Windows 11 security settings (such as HVCI / Memory Integrity), legacy `WinRing0` drivers may be blocked and return blank/zero readings. Install a signed kernel sensor backend (such as `namazso.PawnIO` via `winget`) paired with a compatible `LibreHardwareMonitorLib.dll` build, and traverse `SubHardware` recursively for CPU package/die temp, package power, core clocks, VRM temp, chipset temp, chipset fan RPM, and `+12V` voltage.
+- **Headless/CLI (works even when the desktop is locked):** Standard WMI rarely exposes CPU/VRM/chipset sensors, and depending on driver version and Windows 11 security settings (such as HVCI / Memory Integrity), legacy `WinRing0` drivers may be blocked and return blank/zero readings. Install a signed kernel sensor backend (such as `namazso.PawnIO` via `winget`) paired with a compatible `LibreHardwareMonitorLib.dll` build, then run `scripts/read-sensors.ps1 -LhmPath <dir>` to read CPU package/die temp, package power, core clocks, VRM temp, chipset temp, chipset fan RPM, and `+12V` voltage.
 - **Interactive GUI (unlocked desktop only):** When the desktop is unlocked (`LogonUI` not active), `HWiNFO64` or `OCCT` (which bundles monitoring) can expose additional channels (`+12V`, hotspots) and interactive 3D tests. If `LogonUI` is active, stay in CLI mode.
 - Record the idle baseline for all validated sensors before applying any load.
 

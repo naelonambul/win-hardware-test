@@ -14,6 +14,14 @@
 - **Stage 5 — CPU + GPU 복합 부하:** 동시 풀로드 상태에서 케이스 쿨링·VRM/칩셋 온도·전력 안정성을 확인합니다.
 - **Stage 6 — GPU 드라이버 업그레이드 및 재부팅 후 재검증:** 커뮤니티 검증 WHQL 드라이버 선택 → 공식 패키지 Authenticode 서명·게시자 확인 → 클린 재부팅 → `LastBootUpTime` 기준 재검증을 수행합니다.
 
+## 포함된 PowerShell 5.1 스크립트
+
+Windows 10/11을 새로 설치한 직후 Python·Node.js·별도 모듈 없이 내장 PowerShell 5.1만으로 바로 실행할 수 있는 헬퍼 스크립트가 함께 들어 있습니다:
+
+- [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — OS, BIOS, CPU, 메모리/ECC, GPU, PnP, 스토리지 SMART, 잠금 화면(`LogonUI`), 관리자 권한 읽기 전용 기준선 수집 (`-Json` 지원)
+- [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — 부팅 시점(`LastBootUpTime`)부터 현재까지 전체 구간 `WHEA-Logger`(전체 ID 분류), `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101` 감사 (`-Since`, `-Until`, `-Json`)
+- [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — `LibreHardwareMonitorLib.dll`(`PawnIO`) 및 `nvidia-smi` 기반 CPU·VRM·칩셋·팬 RPM·`+12V`·GPU 센서 조회 (`-LhmPath`, `-Json`)
+
 ## 설치
 
 ### `skills` CLI 사용

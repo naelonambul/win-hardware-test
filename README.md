@@ -14,6 +14,14 @@ A hardware-agnostic agent skill for bring-up, stability, thermal, PSU transient,
 - **Stage 5 — Combined CPU + GPU Power Load:** Validates combined thermal headroom, case airflow, and power delivery.
 - **Stage 6 — Driver Upgrade & Post-Reboot Verification:** Selects community-vetted WHQL-certified releases, verifies Authenticode signatures and publisher, performs a clean reboot, and re-runs stress and `LastBootUpTime`-window event audits.
 
+## Bundled PowerShell 5.1 Scripts
+
+Works immediately on a freshly installed Windows 10/11 PC with zero pre-installed Python, Node.js, or external PowerShell modules:
+
+- [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — Read-only OS, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and Administrator check (`-Json` supported).
+- [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — Full-window System Event Log audit for all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, and `Display 4101` (`-Since`, `-Until`, `-Json`).
+- [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — Recursive CPU, VRM, chipset, fan RPM, `+12V`, and GPU sensor reader via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi` (`-LhmPath`, `-Json`).
+
 ## Installation
 
 ### Using `skills` CLI
