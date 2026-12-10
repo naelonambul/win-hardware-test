@@ -24,10 +24,10 @@ Copy-Item "$env:TEMP\wht\win-hardware-test-main\win-hardware-test" $dst -Recurse
 - **선택 — 클린 설치(포맷) 전 백업 및 사후 복원:** OS 드라이브에만 있는 설정·스크립트·워크플로·SSH 키를 조사해 사용자에게 백업 항목과 저장 위치(보조 드라이브·USB·NAS 등)를 확인한 뒤 원본 유지 복사·검증 → 클린 OS에서 하드웨어 검증 → 검증 통과 후 복원까지 안내합니다.
 - **Stage 1 — 읽기 전용 기준선 및 이벤트 로그 감사:** BIOS, CPU, 메모리/ECC, GPU/PCIe 링크, 스토리지 상태와 전체 구간 Windows 하드웨어 오류 로그(`WHEA-Logger` 전체 ID, `Kernel-Power 41`, `BugCheck`, GPU 리셋)를 점검합니다.
 - **Stage 2 — 필수 드라이버 게이트 (부하 테스트 전 자동 점검):** `baseline.ps1`과 `install-wu-drivers.ps1 -DryRun`으로 미설치·기본(inbox) GPU/보드 드라이버를 확인합니다. 누락된 경우 **부하 테스트로 넘어가지 않고** 커뮤니티 검증 WHQL GPU 드라이버를 먼저 설치한 뒤, 나머지 칩셋·네트워크·블루투스·오디오 드라이버를 Windows 내장 Update COM API(`install-wu-drivers.ps1`, 기본값으로 디스플레이 드라이버 제외)로 설치하고 클린 재부팅을 요구합니다.
-- **Stage 3 — 실제 센서 활성화:** Windows 11 잠금 화면·CLI 환경에서도 서명된 커널 센서 백엔드(`PawnIO` + `LibreHardwareMonitorLib.dll`)로 CPU·VRM·칩셋 온도 및 팬 RPM을 읽고, 정상 `0`값(제로팬 등)과 누락 센서를 구분합니다.
-- **Stage 4 — CPU + 메인보드 단독 검증 (GPU 유휴):** 올코어 지속 부하 + 물리 코어별 어피니티 부스트/유휴 순환(중고 CPU의 저부하 `WHEA 18` 검출)과 VRM·칩셋 쿨링을 확인합니다.
-- **Stage 5 — GPU + 파워 순시 피크 검증:** 표준 GPU 부하 툴(`OCCT 3D` / `FurMark`) 연속 풀로드와 `OCCT 3D Adaptive (Switch)` 고속 전환 부하로 파워 트립 여부와 PCIe 링크 유지를 검증합니다.
-- **Stage 6 — CPU + GPU 복합 부하:** `OCCT Power` (또는 `y-cruncher` + `FurMark` 동시 실행)로 동시 풀로드 상태의 케이스 쿨링·VRM/칩셋 온도·전력 안정성을 확인합니다.
+- **Stage 3 — OCCT 설치 및 센서 확인:** `winget`으로 `OCCT Personal`을 설치해 내장 모니터링(CPU·VRM·칩셋·`+12V`·GPU) 기준선을 확인합니다 (CLI/JSON 로깅 필요 시 `PawnIO` + `read-sensors.ps1` 병행).
+- **Stage 4 — CPU + 메인보드 단독 검증 (OCCT `CPU`):** 올코어 부하 및 코어 순환(중고 CPU의 저부하 `WHEA 18` 검출)과 VRM·칩셋 쿨링을 확인합니다.
+- **Stage 5 — GPU + 파워 순시 피크 검증 (OCCT `3D Adaptive`):** `3D Adaptive (Switch)` 고속 전환 부하로 파워 트립 여부를 검증하고, `Variable`/연속 부하 및 선택 `VRAM` 테스트를 수행합니다.
+- **Stage 6 — CPU + GPU 복합 부하 (OCCT `Power`):** 동시 풀로드 상태의 케이스 쿨링·VRM/칩셋 온도·`+12V`·전력 안정성을 확인합니다.
 - **Stage 7 — GPU 드라이버 업그레이드 및 재부팅 후 재검증:** 커뮤니티 검증 WHQL 드라이버 선택 → 공식 패키지 Authenticode 서명·게시자 확인 → 클린 재부팅 → `LastBootUpTime` 기준 재검증을 수행합니다.
 
 ## 포함된 PowerShell 5.1 스크립트

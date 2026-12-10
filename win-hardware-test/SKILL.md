@@ -21,7 +21,7 @@ Execution modes:
 
 Common prerequisites:
 - **Administrator privileges:** Required for kernel sensor drivers, full Event Log queries, and silent driver installation; Administrators also hold the `Shut down the system` right needed for clean reboots by default.
-- **Internet access:** Required for `winget` / PowerShell downloads of sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), standard stress tools (`y-cruncher`, `Prime95`, `OCCT`, `FurMark`), and official GPU drivers.
+- **Internet access:** Required for `winget` / PowerShell downloads of **OCCT** (`OCBase.OCCT.Personal`), optional CLI sensors (`namazso.PawnIO`, `LibreHardwareMonitor`), and official GPU drivers.
 - *(Optional, for PSU-trip recovery)* **BIOS `Restore on AC Power Loss: Power On`** paired with a remotely controllable smart plug.
 
 ## Core Principles
@@ -76,30 +76,26 @@ Copy and run `scripts/baseline.ps1` and `scripts/check-events.ps1` (or collect t
    - **Remote SSH session:** Reboot cleanly (`shutdown /r /t 5`), wait for SSH to return, confirm the new `LastBootUpTime` and active drivers via `scripts/baseline.ps1`, and continue directly to Stage 3.
 5. **Only skip to Stage 3** when the GPU driver already matches the vetted stable WHQL release and no motherboard/device drivers are missing.
 
-### Stage 3: Enable Real Hardware Sensors
-- Confirm the session has Administrator privileges (`[Security.Principal.WindowsPrincipal]`).
-- **Headless/CLI (works even when the desktop is locked):** Standard WMI rarely exposes CPU/VRM/chipset sensors, and depending on driver version and Windows 11 security settings (such as HVCI / Memory Integrity), legacy `WinRing0` drivers may be blocked and return blank/zero readings. Install a signed kernel sensor backend (such as `namazso.PawnIO` via `winget`) paired with a compatible `LibreHardwareMonitorLib.dll` build, then run `scripts/read-sensors.ps1 -LhmPath <dir>` to read CPU package/die temp, package power, core clocks, VRM temp, chipset temp, chipset fan RPM, and `+12V` voltage.
-- **Interactive GUI (unlocked desktop only):** When the desktop is unlocked (`LogonUI` not active), `HWiNFO64` or `OCCT` (which bundles monitoring) can expose additional channels (`+12V`, hotspots) and interactive 3D tests. If `LogonUI` is active, stay in CLI mode.
+### Stage 3: Install OCCT & Verify Real Hardware Sensors
+- Confirm the session has Administrator privileges (`IsAdministrator: true` from `scripts/baseline.ps1`).
+- **Install OCCT (Standard All-in-One Tool):** Install `OCBase.OCCT.Personal` via `winget install --id OCBase.OCCT.Personal -e --accept-package-agreements --accept-source-agreements --silent`. On an unlocked local desktop (`LogonUI` not active), OCCT provides built-in HWiNFO-based monitoring (CPU die/package temp, package power, core clocks, VRM temp, chipset temp & fan RPM, `+12V` rail, GPU temp/power/fan/hotspots) plus all stress tests and WHEA error counting in one app.
+- **Optional CLI telemetry (`scripts/read-sensors.ps1`):** When CLI/JSON sensor logging is also needed (or if running over SSH), install `namazso.PawnIO` via `winget` paired with a compatible `LibreHardwareMonitorLib.dll` build and run `scripts/read-sensors.ps1 -LhmPath <dir>`.
 - Record the idle baseline for all validated sensors before applying any load.
 
-### Stage 4: CPU & Motherboard Standalone (GPU Idle)
-Keep the GPU idle to isolate CPU, cooler, VRM, and chipset behavior. Abort immediately on any computation/verification error, cooling/fan failure, or sustained temperature exceeding the CPU/board safe limit.
-1. **All-core sustained load (5–10 min):** Run a heavy multi-threaded compute test (`y-cruncher`, `Prime95`, or deterministic multi-thread compute) with a host-local timeout. Sample CPU temp, package power, clocks, VRM temp, chipset temp, and chipset fan RPM every 20–30 s. Check for thermal throttling or fan stagnation.
-2. **Per-core boost & idle-entry cycle:** Map affinity to each **physical core** (accounting for SMT siblings) and run a short compute burst followed by a brief idle pause (for example, 20 s load + 3 s idle) across all physical cores. Verify deterministic output accuracy. Note that brief pauses create an opportunity for idle-state entry; only residency counters confirm which C-states were reached.
-3. **Checkpoint Event Log:** Query all `WHEA-Logger` and `Kernel-Power 41` events immediately after Stage 4 before moving to the GPU.
+### Stage 4: CPU & Motherboard Standalone via OCCT (GPU Idle)
+Keep the GPU idle to isolate CPU, cooler, VRM, and chipset behavior. Abort immediately on any OCCT error, `WHEA` error, cooling/fan failure, or sustained temperature exceeding the CPU/board safe limit.
+1. **OCCT `CPU` test (5–10 min, all-core):** Run OCCT's `CPU` test to verify CPU peak temp, package power, sustained clocks, VRM temp, chipset temp, and chipset fan RPM under full multi-core load.
+2. **OCCT `CPU` Core Cycling (per-core boost & idle-entry):** Enable OCCT's per-core cycling mode (cycling physical cores sequentially with brief transitions) to catch low-load / single-core boost `WHEA-Logger 18` instability on used CPUs.
+3. **Checkpoint Event Log:** Run `scripts/check-events.ps1` immediately after Stage 4 before moving to the GPU.
 
-### Stage 5: GPU & PSU Transient Verification
-Keep the GPU at its default power limit unless the user explicitly requests a reduced limit first. Abort immediately on rendering/compute errors, driver resets, fan failure, or unsafe GPU temperatures.
-1. **Sustained full GPU load (3–5 min):** Run a standard Windows GPU stress tool (`OCCT 3D` or `FurMark`) targeting the card's default power limit with a host-local timeout/duration limit. Sample GPU temp, power draw, fan %, clocks, throttle reasons, and PCIe link gen/width every 15 s.
-2. **Rapid step / transient-spike load (3–5 min):**
-   - **Unlocked desktop (Primary):** Run **`OCCT 3D Adaptive` in `Switch` mode** (and optionally `Variable` mode and `VRAM` test) to drive sub-second 3D pipeline transitions across the GPU's voltage/clock curve.
-   - **Headless/CLI fallback:** If running remotely with a locked desktop (`LogonUI` active), run repeated timed `FurMark` CLI bursts (`--max-time`) with brief idle pauses between runs, reporting the achieved burst/idle cadence.
-   - Note that multi-second software telemetry (15 s intervals) is a short stability screen; it cannot resolve sub-millisecond rail droop or definitively diagnose a PSU protection trip.
+### Stage 5: GPU & PSU Transient Verification via OCCT
+Keep the GPU at its default power limit unless the user explicitly requests a reduced limit first. Abort immediately on OCCT errors, driver resets, fan failure, or unsafe GPU temperatures.
+1. **OCCT `3D Adaptive` — `Switch` mode (5–10 min, Primary PSU transient screen):** Drives rapid sub-second GPU load transitions across the voltage/clock curve to expose PSU transient-spike shutdowns, driver resets, or PCIe link downgrades.
+2. **OCCT `3D Adaptive` — `Variable` / sustained load & optional `VRAM` test (5–10 min):** Verifies sustained GPU thermals, fan curve, default power limit stability, and GDDR memory integrity.
 3. **If a shutdown or trip occurs:** Follow the PSU and GPU manuals to verify the recommended power connector and cable topology, then re-test with a stepped power limit (e.g., 85–90% TDP) or undervolt to establish the stable operating boundary.
 
-### Stage 6: Combined CPU + GPU Power Load (5 min)
-- Run **`OCCT Power`** (in an unlocked local session) or run `y-cruncher`/`Prime95` (full multi-thread CPU) alongside `FurMark` simultaneously for 5 minutes with host-local deadlines and the same abort criteria (compute/render error, cooling failure, unsafe temperature).
-- Sample CPU temp/power/clocks, VRM temp, chipset temp/fan RPM, `+12V` (if available), and GPU temp/power/fan/clocks/PCIe every 20 s.
+### Stage 6: Combined CPU + GPU Load via OCCT `Power` (5–10 min)
+- Run **OCCT `Power`** to load CPU and GPU simultaneously, checking combined CPU/VRM/chipset/GPU temperatures, chipset & case fan ramp, `+12V` rail stability, and zero OCCT/WHEA errors.
 - Confirm case airflow handles combined heat (especially chipset and VRM temps under GPU exhaust) without thermal throttling, PCIe link downgrade, or instability.
 
 ### Stage 7: GPU Driver Upgrade & Post-Reboot Verification (When Requested)
