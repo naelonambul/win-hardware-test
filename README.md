@@ -1,0 +1,43 @@
+# win-hardware-test
+
+[한국어 README](README.ko.md)
+
+A hardware-agnostic agent skill for bring-up, stability, thermal, PSU transient, and GPU driver verification on newly assembled, upgraded, or used-parts Windows PCs with a discrete GPU.
+
+## What It Covers
+
+- **Stage 0 — Scope & Community Triage:** Checks known community failure modes for the target CPU, motherboard, memory (XMP/EXPO/ECC), GPU, PSU, and GPU driver releases before stressing.
+- **Stage 1 — Read-Only Baseline & Event Log Audit:** Captures BIOS, CPU, RAM/ECC, GPU/PCIe link, storage health, and full-window Windows hardware error logs (`WHEA-Logger`, `Kernel-Power 41`, `BugCheck`, GPU resets).
+- **Stage 2 — Real Hardware Sensors:** Enables signed kernel sensor telemetry (`PawnIO` + `LibreHardwareMonitorLib.dll`) even in headless/locked Windows 11 sessions, and distinguishes valid `0` readings from missing sensors.
+- **Stage 3 — CPU & Motherboard Standalone:** Runs all-core sustained compute load + physical-core affinity boost/idle cycles (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.
+- **Stage 4 — GPU & PSU Transient Verification:** Runs sustained full GPU load and synchronized rapid-switch (`0% ↔ 100%`) step loads to screen PSU transient stability and PCIe link integrity.
+- **Stage 5 — Combined CPU + GPU Power Load:** Validates combined thermal headroom, case airflow, and power delivery.
+- **Stage 6 — Driver Upgrade & Post-Reboot Verification:** Selects community-vetted WHQL-certified releases, verifies Authenticode signatures and publisher, performs a clean reboot, and re-runs stress and `LastBootUpTime`-window event audits.
+
+## Installation
+
+### Using `skills` CLI
+
+```bash
+npx skills add naelonambul/win-hardware-test
+```
+
+### Manual Symlink
+
+```bash
+git clone https://github.com/naelonambul/win-hardware-test.git
+ln -s "$(pwd)/win-hardware-test/win-hardware-test" ~/.agents/skills/win-hardware-test
+```
+
+## Prerequisites
+
+- **Local execution on Windows:** Run directly in an elevated Windows session (no SSH required).
+- **Remote execution from another machine (e.g., macOS / Linux):**
+  1. Enable **OpenSSH Server** (`sshd` set to automatic startup, firewall TCP 22 allowed).
+  2. Connect with **Administrator** privileges (public-key auth for Administrators uses `C:\ProgramData\ssh\administrators_authorized_keys`).
+  3. Ensure **internet access** for `winget` / official vendor downloads.
+  4. *(Optional)* Configure **BIOS `Restore on AC Power Loss: Power On`** with a smart plug for remote power-cycle recovery.
+
+## License
+
+[MIT](LICENSE)
