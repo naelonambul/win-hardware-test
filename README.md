@@ -37,7 +37,7 @@ Works immediately on a freshly installed Windows 10/11 PC with zero pre-installe
 - [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — Read-only OS, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and Administrator check (`-Json` supported).
 - [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — Full-window System Event Log audit for all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, and `Display 4101` (`-Since`, `-Until`, `-Json`).
 - [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — Recursive CPU, VRM, chipset, fan RPM, `+12V`, and GPU sensor reader via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi` (`-LhmPath`, `-Json`).
-- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — Optional fallback Windows Update COM API driver installer (zero external modules; filters out display/GPU-related update titles by default; use only if `PresentDeviceIssues` remains unresolved after GPU + motherboard drivers).
+- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — Optional fallback Windows Update COM API driver installer (zero external modules; supports `-IncludePattern "<regex>"` to install only a specific unresolved device without touching healthy drivers, `-DryRun`, `-Json`, and `-ExcludeDisplay:$true` by default).
 
 ## Installation
 

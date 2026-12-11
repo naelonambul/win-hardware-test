@@ -1,6 +1,7 @@
 #requires -Version 5.1
 param(
     [bool]$ExcludeDisplay = $true,
+    [string]$IncludePattern = '',
     [switch]$DryRun,
     [switch]$Json
 )
@@ -31,6 +32,10 @@ try {
     foreach ($update in $result.Updates) {
         $description = "$($update.DriverClass) $($update.Title) $($update.DriverModel)"
         if ($ExcludeDisplay -and $description -match 'NVIDIA|Radeon|Intel.*\bArc\b|Display|Graphics') {
+            $summary.Skipped += $update.Title
+            continue
+        }
+        if ($IncludePattern -and $description -notmatch $IncludePattern) {
             $summary.Skipped += $update.Title
             continue
         }

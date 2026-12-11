@@ -23,7 +23,7 @@ Copy-Item "$env:TEMP\wht\win-hardware-test-main\win-hardware-test" $dst -Recurse
 - **Stage 0 — 사전 범위 정리 및 커뮤니티 사례 조사:** 부하를 걸기 전에 대상 CPU·메인보드·메모리(XMP/EXPO/ECC)·GPU·파워·드라이버의 알려진 이슈를 먼저 확인합니다.
 - **선택 — 클린 설치(포맷) 전 백업 및 사후 복원:** OS 드라이브에만 있는 설정·스크립트·워크플로·SSH 키를 조사해 사용자에게 백업 항목과 저장 위치(보조 드라이브·USB·NAS 등)를 확인한 뒤 원본 유지 복사·검증 → 클린 OS에서 하드웨어 검증 → 검증 통과 후 복원까지 안내합니다.
 - **Stage 1 — 읽기 전용 기준선 및 이벤트 로그 감사:** BIOS, CPU, 메모리/ECC, GPU/PCIe 링크, 스토리지 상태와 전체 구간 Windows 하드웨어 오류 로그(`WHEA-Logger` 전체 ID, `Kernel-Power 41`, `BugCheck`, GPU 리셋)를 점검합니다.
-- **Stage 2 — 필수 드라이버 게이트 (부하 테스트 전 자동 점검):** `baseline.ps1`(`Motherboard`, `CPU`, `GPU`, `PresentDeviceIssues`)으로 메인보드·칩셋 드라이버 누락 여부와 구버전·이슈 GPU 드라이버를 점검합니다. GPU 드라이버가 이미 검증 버전과 일치(또는 유지 요청)하고 공식 메인보드·칩셋 드라이버가 설치되어 있으며 `PresentDeviceIssues`가 비어 있을 때만 바로 Stage 3로 넘어갑니다. 그 외에는 2단계 커뮤니티 회귀 검증으로 **안정 WHQL GPU 드라이버**와 **공식 메인보드 드라이버(칩셋·LAN/Wi-Fi/BT/오디오)**를 설치하고 나머지는 **Windows 순정 드라이버**를 유지합니다 (`install-wu-drivers.ps1`은 이후에도 `PresentDeviceIssues`에 미인식 장치가 남을 때만 폴백으로 사용). 설치 후 클린 재부팅 및 `PresentDeviceIssues` 재확인 후 다음 단계로 넘어갑니다.
+- **Stage 2 — 필수 드라이버 게이트 (부하 테스트 전 자동 점검):** `baseline.ps1`(`Motherboard`, `CPU`, `GPU`, `PresentDeviceIssues`)으로 메인보드·칩셋 드라이버 누락 여부와 구버전·이슈 GPU 드라이버를 점검합니다. GPU 드라이버가 이미 검증 버전과 일치(또는 유지 요청)하고 공식 메인보드·칩셋 드라이버가 설치되어 있으며 `PresentDeviceIssues`가 비어 있을 때만 바로 Stage 3로 넘어갑니다. 그 외에는 2단계 커뮤니티 회귀 검증으로 **안정 WHQL GPU 드라이버**와 **공식 메인보드 드라이버(칩셋·LAN/Wi-Fi/BT/오디오)**를 설치하고 나머지는 **Windows 순정 드라이버**를 유지합니다 (`install-wu-drivers.ps1`은 이후에도 `PresentDeviceIssues`에 오류·미해결 장치가 남을 때만 `-IncludePattern`으로 해당 드라이버만 폴백 설치). 설치 후 클린 재부팅 및 `PresentDeviceIssues` 재확인 후 다음 단계로 넘어갑니다.
 - **Stage 3 — OCCT 설치 및 센서 확인:** `winget`으로 `OCCT Personal`(개인·비상업 용도 무료, 상업용 워크스테이션은 라이선스 버전 사용)을 설치해 내장 모니터링(CPU·VRM·칩셋·`+12V`·GPU) 기준선을 확인합니다 (CLI/JSON 로깅 필요 시 `PawnIO` + `read-sensors.ps1` 병행).
 - **Stage 4 — CPU + 메인보드 단독 검증 (OCCT `CPU`):** 올코어 부하 및 코어 순환(중고 CPU의 저부하 `WHEA 18` 검출)과 VRM·칩셋 쿨링을 확인합니다.
 - **Stage 5 — GPU + 파워 순시 피크 검증 (OCCT `3D Adaptive`):** `3D Adaptive (Switch)` 고속 전환 부하로 파워 트립 여부를 검증하고, `Steady`(고정 연속 부하) / `Variable`(가변 부하) 및 선택 `VRAM` 테스트를 수행합니다.
@@ -37,7 +37,7 @@ Windows 10/11을 새로 설치한 직후 Python·Node.js·별도 모듈 없이 �
 - [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — OS, BIOS, CPU, 메모리/ECC, GPU, PnP, 스토리지 SMART, 잠금 화면(`LogonUI`), 관리자 권한 읽기 전용 기준선 수집 (`-Json` 지원)
 - [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — 부팅 시점(`LastBootUpTime`)부터 현재까지 전체 구간 `WHEA-Logger`(전체 ID 분류), `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101` 감사 (`-Since`, `-Until`, `-Json`)
 - [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — `LibreHardwareMonitorLib.dll`(`PawnIO`) 및 `nvidia-smi` 기반 CPU·VRM·칩셋·팬 RPM·`+12V`·GPU 센서 조회 (`-LhmPath`, `-Json`)
-- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — 선택 폴백용 Windows 내장 Update COM API 드라이버 설치 스크립트 (GPU + 메인보드 드라이버 설치 후에도 `PresentDeviceIssues`에 미인식 장치가 남을 때만 사용; 기본값 `-ExcludeDisplay:$true`로 디스플레이/GPU 관련 제목 제외, `-DryRun`·`-Json` 지원)
+- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — 선택 폴백용 Windows 내장 Update COM API 드라이버 설치 스크립트 (GPU + 메인보드 드라이버 설치 후에도 `PresentDeviceIssues`에 오류·미해결 장치가 남을 때 `-IncludePattern`으로 해당 장치만 선택 설치; 기본값 `-ExcludeDisplay:$true`, `-DryRun`·`-Json` 지원)
 
 ## 설치
 
