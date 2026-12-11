@@ -1,0 +1,187 @@
+param(
+    [string]$KeySourceDir = $PSScriptRoot,
+    [switch]$SkipRdp,
+    [switch]$SkipWol,
+    [switch]$Json,
+    [switch]$AllowNoKey
+)
+$ErrorActionPreference = 'Stop'
+$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Run this script as Administrator.'
+}
+
+function Invoke-SystemTool($name, [string[]]$arguments) {
+    $output = & "$env:SystemRoot\System32\$name" @arguments 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "$name failed ($LASTEXITCODE) $output" }
+}
+
+$target = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+$preferred = Join-Path $KeySourceDir 'administrators_authorized_keys'
+$files = @(if (Test-Path -LiteralPath $preferred -PathType Leaf) {
+    Get-Item -LiteralPath $preferred
+} elseif (Test-Path -LiteralPath $KeySourceDir -PathType Container) {
+    Get-ChildItem -LiteralPath $KeySourceDir -File -Filter '*.pub' | Sort-Object Name
+})
+$warningText = $null
+if (!$files.Count) {
+    $warningText = "No public key file found in $KeySourceDir."
+    if (!$Json) { Write-Warning $warningText }
+}
+$pattern = '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)\s+([A-Za-z0-9+/]+={0,2})(?:\s+.*)?$'
+$seen = New-Object 'System.Collections.Generic.HashSet[string]'
+$lines = New-Object 'System.Collections.Generic.List[string]'
+$paths = @(if (Test-Path -LiteralPath $target) { $target })
+foreach ($file in $files) { $paths += $file.FullName }
+foreach ($path in $paths) {
+    foreach ($line in [IO.File]::ReadAllLines($path)) {
+        $key = $line.Trim()
+        if (!$key -or $key.StartsWith('#')) { continue }
+        if ($key -cnotmatch $pattern) { throw "Invalid public key entry in $path" }
+        try { $blob = [Convert]::FromBase64String($Matches[2]) }
+        catch [FormatException] { throw "Invalid Base64 public key in $path" }
+        $type = $Matches[1]
+        $offset = 0
+        $lengths = @()
+        $starts = @()
+        while ($offset -lt $blob.Length) {
+            if ($lengths.Count -ge 4 -or $blob.Length - $offset -lt 4) {
+                throw "Invalid public key field header in $path"
+            }
+            $length = [long]0
+            foreach ($i in 0..3) { $length = $length * 256 + $blob[$offset + $i] }
+            $offset += 4
+            if ($length -gt $blob.Length - $offset) { throw "Truncated public key field in $path" }
+            $starts += $offset
+            $lengths += [int]$length
+            $offset += [int]$length
+        }
+        if ($offset -ne $blob.Length -or $lengths.Count -eq 0 -or $lengths[0] -ne $type.Length -or
+            [Text.Encoding]::ASCII.GetString($blob, 4, $lengths[0]) -cne $type) {
+            throw "Invalid public key type prefix in $path"
+        }
+        $valid = switch -Wildcard ($type) {
+            'ssh-ed25519' { $lengths.Count -eq 2 -and $lengths[1] -eq 32 }
+            'ssh-rsa' {
+                $lengths.Count -eq 3 -and $lengths[1] -ge 1 -and $lengths[2] -ge 128 -and
+                    ($blob[$starts[1]..($starts[1] + $lengths[1] - 1)] -ne 0).Count -gt 0 -and
+                    ($blob[$starts[2]..($blob.Length - 1)] -ne 0).Count -gt 0
+            }
+            'sk-ssh-ed25519@openssh.com' {
+                $lengths.Count -eq 3 -and $lengths[1] -eq 32 -and $lengths[2] -ge 1
+            }
+            '*ecdsa-sha2-*' {
+                $curve = ($type.Split('-')[-1]).Split('@')[0]
+                $pointLength = @{ nistp256 = 65; nistp384 = 97; nistp521 = 133 }[$curve]
+                $securityKey = $type.StartsWith('sk-')
+                $lengths.Count -eq (3 + [int]$securityKey) -and $lengths[1] -eq $curve.Length -and
+                    [Text.Encoding]::ASCII.GetString($blob, (8 + $lengths[0]), $lengths[1]) -ceq $curve -and
+                    $lengths[2] -eq $pointLength -and $blob[$starts[2]] -eq 0x04 -and (!$securityKey -or $lengths[3] -ge 1)
+            }
+        }
+        if (!$valid) { throw "Invalid $type public key fields in $path" }
+        if ($seen.Add("$($Matches[1]) $($Matches[2])")) { $lines.Add($key) }
+    }
+}
+if (!$lines.Count -and !$AllowNoKey) {
+    throw "Place a valid SSH public key (.pub or administrators_authorized_keys) in $KeySourceDir and re-run."
+}
+
+if ($lines.Count -and (Test-Path -LiteralPath "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -PathType Leaf)) {
+    $tempKey = [IO.Path]::GetTempFileName()
+    try {
+        foreach ($key in $lines) {
+            [IO.File]::WriteAllText($tempKey, $key + [Environment]::NewLine)
+            Invoke-SystemTool 'OpenSSH\ssh-keygen.exe' @('-lf', $tempKey)
+        }
+    } finally {
+        [IO.File]::Delete($tempKey)
+    }
+}
+
+$cap = 'OpenSSH.Server~~~~0.0.1.0'
+if ((Get-WindowsCapability -Online -Name $cap).State -ne 'Installed') {
+    Add-WindowsCapability -Online -Name $cap | Out-Null
+}
+Invoke-SystemTool sc.exe @('config','sshd','start=','auto','obj=','LocalSystem')
+Invoke-SystemTool sc.exe @('failure','sshd','reset=','86400','actions=','restart/5000/restart/5000/restart/5000')
+$rule = 'OpenSSH-Server-In-TCP'
+if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) {
+    Set-NetFirewallRule -Name $rule -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
+} else {
+    New-NetFirewallRule -Name $rule -DisplayName $rule -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any | Out-Null
+}
+$reg = 'HKLM:\SOFTWARE\OpenSSH'
+if (!(Test-Path $reg)) { New-Item $reg | Out-Null }
+New-ItemProperty $reg DefaultShell -Value "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force | Out-Null
+Start-Service sshd
+
+$aclStatus = 'File absent'
+if ($files.Count -or (Test-Path -LiteralPath $target)) {
+    if (!(Test-Path -LiteralPath $target)) { New-Item -Path $target -ItemType File -Force | Out-Null }
+    Invoke-SystemTool icacls.exe @($target,'/reset')
+    Invoke-SystemTool icacls.exe @($target,'/inheritance:r','/grant:r','*S-1-5-32-544:F','/grant:r','*S-1-5-18:F')
+    Invoke-SystemTool icacls.exe @($target,'/verify')
+    $acl = Get-Acl -LiteralPath $target
+    $aces = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+    $allowed = @($aces | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and $_.FileSystemRights -eq 'FullControl' -and
+            $_.IdentityReference.Value -in 'S-1-5-32-544','S-1-5-18'
+    } | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique)
+    if (!$acl.AreAccessRulesProtected -or $aces.Count -ne 2 -or $allowed.Count -ne 2) { throw 'Unexpected key file ACL.' }
+    if ($files.Count) { [IO.File]::WriteAllLines($target,$lines,(New-Object Text.UTF8Encoding($false))) }
+    $aclStatus = 'Verified'
+}
+
+Invoke-SystemTool powercfg.exe @('/change','standby-timeout-ac','0')
+Invoke-SystemTool powercfg.exe @('/change','hibernate-timeout-ac','0')
+$wol = @(if ($SkipWol) { 'Skipped' } else {
+    New-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled -PropertyType DWord -Value 0 -Force | Out-Null
+    'Fast Startup disabled'
+    foreach ($nic in Get-NetAdapter -Physical | Where-Object { $_.ifType -eq 6 }) {
+        try {
+            Enable-NetAdapterPowerManagement -Name ([WildcardPattern]::Escape($nic.Name)) -WakeOnMagicPacket -NoRestart | Out-Null
+            Invoke-SystemTool powercfg.exe @('/deviceenablewake',$nic.InterfaceDescription)
+            "$($nic.Name) wake enabled"
+        } catch { "$($nic.Name) wake setup incomplete ($($_.Exception.Message))" }
+    }
+})
+$rdp = 'Skipped'
+$termState = $null
+$tcp3389Listening = $null
+if (!$SkipRdp) {
+    $edition = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID
+    if ($edition -match '^(Professional|Enterprise|Education|IoTEnterprise)') {
+        $ts = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
+        Set-ItemProperty "$ts\WinStations\RDP-Tcp" UserAuthentication 1
+        Set-ItemProperty $ts fDenyTSConnections 0
+        Enable-NetFirewallRule -Name RemoteDesktop-UserMode-In-TCP,RemoteDesktop-UserMode-In-UDP
+        try {
+            if ((Get-Service TermService).StartType -eq 'Disabled') {
+                Set-Service TermService -StartupType Manual
+            }
+            Start-Service TermService
+        } catch { $rdp = "TermService startup failed ($($_.Exception.Message))" }
+        $termState = (Get-Service TermService).Status.ToString()
+        $termPid = (Get-CimInstance Win32_Service -Filter "Name='TermService'").ProcessId
+        $tcp3389Listening = $termPid -gt 0 -and [bool](Get-NetTCPConnection -State Listen -LocalPort 3389 -ErrorAction SilentlyContinue |
+            Where-Object { $_.OwningProcess -eq $termPid })
+        if ($rdp -eq 'Skipped') {
+            if ($termState -eq 'Running' -and $tcp3389Listening) { $rdp = "Enabled with NLA ($edition)" }
+            else { $rdp = "Configured with NLA, awaiting service or listener ($edition)" }
+        }
+    } else { $rdp = "Skipped RDP host setup for edition $edition" }
+}
+$summary = [pscustomobject]@{
+    IPv4 = @(Get-NetIPConfiguration | Where-Object { $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Where-Object { $_ })
+    Sshd = (Get-Service sshd).Status.ToString()
+    Tcp22Listening = [bool](Get-NetTCPConnection -State Listen -LocalPort 22 -ErrorAction SilentlyContinue)
+    AdminKeyCount = $lines.Count
+    AdminKeyAcl = $aclStatus
+    TermService = $termState
+    Tcp3389Listening = $tcp3389Listening
+    Rdp = $rdp
+    Wol = $wol
+    Warning = $warningText
+}
+if ($Json) { $summary | ConvertTo-Json } else { $summary | Format-List | Out-Host }
