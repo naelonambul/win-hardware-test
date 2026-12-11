@@ -23,11 +23,11 @@ Then read `C:\Tools\hwcheck\win-hardware-test\SKILL.md` and execute the workflow
 - **Stage 0 — Scope & Community Triage:** Checks known community failure modes for the target CPU, motherboard, memory (XMP/EXPO/ECC), GPU, PSU, and GPU driver releases before stressing.
 - **Optional — Clean OS Reinstall (Backup & Restore):** Inventories OS-drive-only configs, scripts, workflows, and SSH keys, confirms backup scope and target (secondary drive, USB, or NAS) with the user, verifies a non-destructive backup before formatting, validates hardware on the clean OS first, and restores configs afterward.
 - **Stage 1 — Read-Only Baseline & Event Log Audit:** Captures BIOS, CPU, RAM/ECC, GPU/PCIe link, storage health, and full-window Windows hardware error logs (`WHEA-Logger`, `Kernel-Power 41`, `BugCheck`, GPU resets).
-- **Stage 2 — Mandatory Driver Gate (Before Stress Testing):** Automatically checks for missing/inbox GPU or motherboard drivers (`baseline.ps1` + `install-wu-drivers.ps1 -DryRun`). If drivers are missing, installs a community-vetted WHQL GPU driver first, installs remaining chipset/NIC/BT/audio WHQL drivers via Windows' built-in Update COM API (`install-wu-drivers.ps1`, excluding display drivers by default), and requires a clean reboot before any load test.
-- **Stage 3 — Install OCCT & Verify Sensors:** Installs `OCCT Personal` via `winget` for built-in HWiNFO-based CPU/VRM/chipset/`+12V`/GPU monitoring (plus optional `PawnIO` + `read-sensors.ps1` for CLI/JSON logging).
+- **Stage 2 — Mandatory Driver Gate (Before Stress Testing):** Checks `baseline.ps1` (`GPU`, `PresentDeviceIssues`) and `install-wu-drivers.ps1 -DryRun` for missing or pending motherboard/device drivers and outdated/regressed GPU drivers. Skips directly to Stage 3 only when the GPU driver already matches the vetted release (or is kept by request), `PresentDeviceIssues` is empty, and no needed motherboard/device updates are pending; otherwise installs the vetted WHQL GPU driver first (if needed, via a two-step community regression check) and/or relevant remaining Windows Update drivers (`-ExcludeDisplay:$true` by default), requires a clean reboot, and re-verifies `PresentDeviceIssues` before stressing.
+- **Stage 3 — Install OCCT & Verify Sensors:** Installs `OCCT Personal` (free for personal/non-commercial use; use a licensed edition for commercial workstations) via `winget` for built-in HWiNFO-based CPU/VRM/chipset/`+12V`/GPU monitoring (plus optional `PawnIO` + `read-sensors.ps1` for CLI/JSON logging).
 - **Stage 4 — CPU & Motherboard Standalone (OCCT `CPU`):** Runs all-core load and per-core cycling (catching low-load `WHEA 18` errors on used CPUs) while checking VRM and chipset cooling.
-- **Stage 5 — GPU & PSU Transient Verification (OCCT `3D Adaptive`):** Runs `3D Adaptive: Switch` (sub-second PSU transient screening), `Variable`/sustained load, and optional `VRAM` test.
-- **Stage 6 — Combined CPU + GPU Power Load (OCCT `Power`):** Validates combined thermal headroom, case airflow, `+12V` stability, and power delivery.
+- **Stage 5 — GPU & PSU Transient Verification (OCCT `3D Adaptive`):** Runs `3D Adaptive: Switch` (sub-second PSU transient screening), `Steady` (sustained load) / `Variable` (ramped load), and optional `VRAM` test.
+- **Stage 6 — Combined CPU + GPU Power Load (OCCT `Power`):** Validates combined thermal headroom, case airflow, validated `+12V` readings (if exposed), and power delivery.
 - **Stage 7 — GPU Driver Upgrade & Post-Reboot Verification:** Selects community-vetted WHQL-certified releases, verifies Authenticode signatures and publisher, performs a clean reboot, and re-runs stress and `LastBootUpTime`-window event audits.
 
 ## Bundled PowerShell 5.1 Scripts
@@ -37,7 +37,7 @@ Works immediately on a freshly installed Windows 10/11 PC with zero pre-installe
 - [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — Read-only OS, BIOS, CPU, RAM/ECC, GPU, PnP, storage SMART, lock-state (`LogonUI`), and Administrator check (`-Json` supported).
 - [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — Full-window System Event Log audit for all `WHEA-Logger` IDs, `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, and `Display 4101` (`-Since`, `-Until`, `-Json`).
 - [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — Recursive CPU, VRM, chipset, fan RPM, `+12V`, and GPU sensor reader via `LibreHardwareMonitorLib.dll` (`PawnIO`) and `nvidia-smi` (`-LhmPath`, `-Json`).
-- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — Built-in Windows Update COM API driver installer with zero external modules; skips display drivers by default (`-ExcludeDisplay`, `-DryRun`, `-Json`).
+- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — Built-in Windows Update COM API driver installer with zero external modules; filters out display/GPU-related update titles by default (`-ExcludeDisplay`, `-DryRun`, `-Json`).
 
 ## Installation
 
@@ -58,8 +58,9 @@ ln -s "$(pwd)/win-hardware-test/win-hardware-test" ~/.agents/skills/win-hardware
 
 - **Primary — Local execution on Windows (Recommended):** As soon as Windows is installed and internet is connected, install Codex (or your coding agent) on the Windows PC and run it in an elevated Administrator terminal (for example, `codex --yolo`). No SSH setup is required.
 - **Optional — Remote execution from another machine (e.g., macOS / Linux):**
-  1. Enable **OpenSSH Server** (`sshd` set to automatic startup, firewall TCP 22 allowed).
-  2. Connect with **Administrator** privileges (public-key auth for Administrators uses `C:\ProgramData\ssh\administrators_authorized_keys`).
+  1. Enable **OpenSSH Server** (`sshd` set to `Automatic` boot-time startup before desktop logon, `OpenSSH-Server-In-TCP` firewall rule enabled or created for inbound TCP/22, `DefaultShell` `REG_SZ` value under `HKLM:\SOFTWARE\OpenSSH` set to PowerShell 5.1, and AC sleep/hibernate timeouts disabled).
+  2. Connect with **Administrator** privileges (`C:\ProgramData\ssh\administrators_authorized_keys` with inheritance disabled and Full Control granted only to `BUILTIN\Administrators` and `SYSTEM`).
+  3. For remote wake/recovery (where firmware supports it): disable Fast Startup (`HiberbootEnabled=0`) and arm the wired NIC with `-WakeOnMagicPacket` (plus BIOS PCIe wake / ErP disabled), with a smart plug + BIOS AC power-loss restore as fallback.
 - **Common requirements:** **Administrator** privileges, **internet access** (for `winget` and official vendor downloads), and optionally **BIOS `Restore on AC Power Loss: Power On`** with a smart plug for PSU-trip recovery.
 
 ## License

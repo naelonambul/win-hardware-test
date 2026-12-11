@@ -23,11 +23,11 @@ Copy-Item "$env:TEMP\wht\win-hardware-test-main\win-hardware-test" $dst -Recurse
 - **Stage 0 — 사전 범위 정리 및 커뮤니티 사례 조사:** 부하를 걸기 전에 대상 CPU·메인보드·메모리(XMP/EXPO/ECC)·GPU·파워·드라이버의 알려진 이슈를 먼저 확인합니다.
 - **선택 — 클린 설치(포맷) 전 백업 및 사후 복원:** OS 드라이브에만 있는 설정·스크립트·워크플로·SSH 키를 조사해 사용자에게 백업 항목과 저장 위치(보조 드라이브·USB·NAS 등)를 확인한 뒤 원본 유지 복사·검증 → 클린 OS에서 하드웨어 검증 → 검증 통과 후 복원까지 안내합니다.
 - **Stage 1 — 읽기 전용 기준선 및 이벤트 로그 감사:** BIOS, CPU, 메모리/ECC, GPU/PCIe 링크, 스토리지 상태와 전체 구간 Windows 하드웨어 오류 로그(`WHEA-Logger` 전체 ID, `Kernel-Power 41`, `BugCheck`, GPU 리셋)를 점검합니다.
-- **Stage 2 — 필수 드라이버 게이트 (부하 테스트 전 자동 점검):** `baseline.ps1`과 `install-wu-drivers.ps1 -DryRun`으로 미설치·기본(inbox) GPU/보드 드라이버를 확인합니다. 누락된 경우 **부하 테스트로 넘어가지 않고** 커뮤니티 검증 WHQL GPU 드라이버를 먼저 설치한 뒤, 나머지 칩셋·네트워크·블루투스·오디오 드라이버를 Windows 내장 Update COM API(`install-wu-drivers.ps1`, 기본값으로 디스플레이 드라이버 제외)로 설치하고 클린 재부팅을 요구합니다.
-- **Stage 3 — OCCT 설치 및 센서 확인:** `winget`으로 `OCCT Personal`을 설치해 내장 모니터링(CPU·VRM·칩셋·`+12V`·GPU) 기준선을 확인합니다 (CLI/JSON 로깅 필요 시 `PawnIO` + `read-sensors.ps1` 병행).
+- **Stage 2 — 필수 드라이버 게이트 (부하 테스트 전 자동 점검):** `baseline.ps1`(`GPU`, `PresentDeviceIssues`)과 `install-wu-drivers.ps1 -DryRun`으로 누락·대기 중인 보드/장치 드라이버와 구버전·이슈 GPU 드라이버를 점검합니다. GPU 드라이버가 이미 검증 버전과 일치(또는 유지 요청)하고 `PresentDeviceIssues`가 비어 있으며 필요한 보드/장치 업데이트가 대기 중이 아닐 때만 바로 Stage 3로 넘어갑니다. 그 외에는 필요에 따라 2단계 커뮤니티 회귀 검증으로 안정 WHQL GPU 드라이버를 먼저 설치하거나 나머지 Windows Update 드라이버를 설치(`-ExcludeDisplay:$true` 기본)한 뒤 클린 재부팅 및 `PresentDeviceIssues` 재확인 후 다음 단계로 넘어갑니다.
+- **Stage 3 — OCCT 설치 및 센서 확인:** `winget`으로 `OCCT Personal`(개인·비상업 용도 무료, 상업용 워크스테이션은 라이선스 버전 사용)을 설치해 내장 모니터링(CPU·VRM·칩셋·`+12V`·GPU) 기준선을 확인합니다 (CLI/JSON 로깅 필요 시 `PawnIO` + `read-sensors.ps1` 병행).
 - **Stage 4 — CPU + 메인보드 단독 검증 (OCCT `CPU`):** 올코어 부하 및 코어 순환(중고 CPU의 저부하 `WHEA 18` 검출)과 VRM·칩셋 쿨링을 확인합니다.
-- **Stage 5 — GPU + 파워 순시 피크 검증 (OCCT `3D Adaptive`):** `3D Adaptive (Switch)` 고속 전환 부하로 파워 트립 여부를 검증하고, `Variable`/연속 부하 및 선택 `VRAM` 테스트를 수행합니다.
-- **Stage 6 — CPU + GPU 복합 부하 (OCCT `Power`):** 동시 풀로드 상태의 케이스 쿨링·VRM/칩셋 온도·`+12V`·전력 안정성을 확인합니다.
+- **Stage 5 — GPU + 파워 순시 피크 검증 (OCCT `3D Adaptive`):** `3D Adaptive (Switch)` 고속 전환 부하로 파워 트립 여부를 검증하고, `Steady`(고정 연속 부하) / `Variable`(가변 부하) 및 선택 `VRAM` 테스트를 수행합니다.
+- **Stage 6 — CPU + GPU 복합 부하 (OCCT `Power`):** 동시 풀로드 상태의 케이스 쿨링·VRM/칩셋 온도·`+12V`(센서 노출 시)·전력 안정성을 확인합니다.
 - **Stage 7 — GPU 드라이버 업그레이드 및 재부팅 후 재검증:** 커뮤니티 검증 WHQL 드라이버 선택 → 공식 패키지 Authenticode 서명·게시자 확인 → 클린 재부팅 → `LastBootUpTime` 기준 재검증을 수행합니다.
 
 ## 포함된 PowerShell 5.1 스크립트
@@ -37,7 +37,7 @@ Windows 10/11을 새로 설치한 직후 Python·Node.js·별도 모듈 없이 �
 - [`win-hardware-test/scripts/baseline.ps1`](win-hardware-test/scripts/baseline.ps1) — OS, BIOS, CPU, 메모리/ECC, GPU, PnP, 스토리지 SMART, 잠금 화면(`LogonUI`), 관리자 권한 읽기 전용 기준선 수집 (`-Json` 지원)
 - [`win-hardware-test/scripts/check-events.ps1`](win-hardware-test/scripts/check-events.ps1) — 부팅 시점(`LastBootUpTime`)부터 현재까지 전체 구간 `WHEA-Logger`(전체 ID 분류), `Kernel-Power 41`, `BugCheck`, `nvlddmkm`, `amdkmdag`, `Display 4101` 감사 (`-Since`, `-Until`, `-Json`)
 - [`win-hardware-test/scripts/read-sensors.ps1`](win-hardware-test/scripts/read-sensors.ps1) — `LibreHardwareMonitorLib.dll`(`PawnIO`) 및 `nvidia-smi` 기반 CPU·VRM·칩셋·팬 RPM·`+12V`·GPU 센서 조회 (`-LhmPath`, `-Json`)
-- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — 외부 모듈 없이 Windows 내장 Update COM API로 누락된 WHQL 드라이버 일괄 설치 (기본값으로 디스플레이 드라이버 제외, `-ExcludeDisplay`, `-DryRun`, `-Json`)
+- [`win-hardware-test/scripts/install-wu-drivers.ps1`](win-hardware-test/scripts/install-wu-drivers.ps1) — 외부 모듈 없이 Windows 내장 Update COM API로 제공되는 미설치 드라이버 업데이트 조회·설치 (기본값 `-ExcludeDisplay:$true`로 디스플레이/GPU 관련 제목 제외, `-DryRun` 미리보기·`-Json` 지원)
 
 ## 설치
 
@@ -58,8 +58,9 @@ ln -s "$(pwd)/win-hardware-test/win-hardware-test" ~/.agents/skills/win-hardware
 
 - **기본(권장) — Windows PC 내부 로컬 실행:** Windows 설치 직후 인터넷만 연결되면 해당 PC에 Codex를 바로 설치해 관리자 터미널에서 `codex --yolo`로 실행합니다. 별도 OpenSSH 설정이 필요 없고, 데스크톱 잠금 없이 `OCCT`·`HWiNFO64` GUI도 함께 쓸 수 있습니다.
 - **선택 — 외부 장비(Mac 등)에서 원격 실행:**
-  1. Windows에 **OpenSSH Server** 설치·자동 시작(`sshd`) 및 방화벽 22번 포트 허용
-  2. **관리자 권한** SSH 접속 (관리자 공개키 인증은 `C:\ProgramData\ssh\administrators_authorized_keys` 사용)
+  1. Windows에 **OpenSSH Server** 설치 및 **부팅 시 자동 시작**(`sshd` `Automatic` — 로그인 전 접속 가능), `OpenSSH-Server-In-TCP` 인바운드 TCP/22 규칙 활성화(없으면 생성), `HKLM:\SOFTWARE\OpenSSH`의 `DefaultShell`(`REG_SZ`)을 PowerShell 5.1 전체 경로로 설정, AC 절전/최대절전 해제
+  2. **관리자 권한** SSH 접속 (`C:\ProgramData\ssh\administrators_authorized_keys` 상속 해제 후 `BUILTIN\Administrators`·`SYSTEM`만 Full Control 부여)
+  3. 원격 기동/복구(보드·펌웨어 지원 시): 빠른 시작 해제(`HiberbootEnabled=0`) + 유선 NIC `-WakeOnMagicPacket` 활성화(BIOS PCIe 깨우기 / ErP 해제), 비상 복구용으로 스마트 플러그 + BIOS AC 전원 복구 옵션 병행
 - **공통 조건:** **관리자 권한**, **인터넷 연결**(`winget` 및 공식 드라이버 다운로드용), *(선택)* 파워 트립 복구용 **BIOS `Restore on AC Power Loss: Power On`** + 스마트 플러그
 
 ## 라이선스
