@@ -109,7 +109,38 @@ if ($lines.Count -and (Test-Path -LiteralPath $keygen -PathType Leaf)) {
 if ($isInteractive -and !$SkipPasswordPrompt) {
     try {
         $localUser = Get-LocalUser -Name $env:USERNAME -ErrorAction SilentlyContinue
-        if ($localUser -and $null -eq $localUser.PasswordLastSet) {
+        $blankPassword = $localUser -and $null -eq $localUser.PasswordLastSet
+        # Windows can timestamp PasswordLastSet at creation even for a blank password.
+        if ($localUser -and !$blankPassword) {
+            if (!('LocalPasswordProbe' -as [type])) {
+                Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class LocalPasswordProbe {
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern bool LogonUserW(string user, string domain, string password,
+        int logonType, int provider, out IntPtr token);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    public static bool IsBlank(string user) {
+        IntPtr token = IntPtr.Zero;
+        try {
+            bool ok = LogonUserW(user, ".", "", 3, 0, out token);
+            // LimitBlankPasswordUse can block network logon with ERROR_ACCOUNT_RESTRICTION.
+            return ok || Marshal.GetLastWin32Error() == 1327;
+        } finally {
+            if (token != IntPtr.Zero) CloseHandle(token);
+        }
+    }
+}
+'@
+            }
+            $blankPassword = [LocalPasswordProbe]::IsBlank($env:USERNAME)
+        }
+        if ($blankPassword) {
             Write-Host "Local account '$env:USERNAME' currently has no password. A password is required for RDP sign-in."
             $pwd1 = Read-Host -AsSecureString 'Enter a new password for this local account (press Enter to skip)'
             $pwd2 = $null
