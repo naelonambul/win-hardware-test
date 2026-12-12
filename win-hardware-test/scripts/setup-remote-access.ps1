@@ -87,21 +87,40 @@ if (!$lines.Count -and !$AllowNoKey) {
     throw "Place a valid SSH public key (.pub or administrators_authorized_keys) in $KeySourceDir and re-run."
 }
 
-if ($lines.Count -and (Test-Path -LiteralPath "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe" -PathType Leaf)) {
+$keygen = "$env:SystemRoot\System32\OpenSSH\ssh-keygen.exe"
+if ($lines.Count -and (Test-Path -LiteralPath $keygen -PathType Leaf)) {
     $tempKey = [IO.Path]::GetTempFileName()
     try {
         foreach ($key in $lines) {
             [IO.File]::WriteAllText($tempKey, $key + [Environment]::NewLine)
-            Invoke-SystemTool 'OpenSSH\ssh-keygen.exe' @('-lf', $tempKey)
+            $output = & $keygen -lf $tempKey 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "ssh-keygen.exe failed ($LASTEXITCODE) $output" }
         }
     } finally {
         [IO.File]::Delete($tempKey)
     }
 }
 
-$cap = 'OpenSSH.Server~~~~0.0.1.0'
-if ((Get-WindowsCapability -Online -Name $cap).State -ne 'Installed') {
-    Add-WindowsCapability -Online -Name $cap | Out-Null
+if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
+    $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
+    if ($null -eq $cap) { throw 'OpenSSH.Server Windows capability not found.' }
+
+    $install = $null
+    if ($cap.State -notin @('Installed', 'InstallPending')) {
+        $install = Add-WindowsCapability -Online -Name $cap.Name
+    }
+
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        if (Get-Service -Name sshd -ErrorAction SilentlyContinue) { break }
+        Start-Sleep -Seconds 1
+    }
+    if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
+        $cap = Get-WindowsCapability -Online -Name $cap.Name
+        if ($cap.State -eq 'InstallPending' -or ($install -and $install.RestartNeeded)) {
+            throw 'OpenSSH Server installation requires a reboot (State: InstallPending). Reboot Windows once, then re-run setup-remote-access.cmd.'
+        }
+        throw "OpenSSH Server FoD did not register sshd (State: $($cap.State)). Verify internet/LAN connectivity and retry."
+    }
 }
 Invoke-SystemTool sc.exe @('config','sshd','start=','auto','obj=','LocalSystem')
 Invoke-SystemTool sc.exe @('failure','sshd','reset=','86400','actions=','restart/5000/restart/5000/restart/5000')
