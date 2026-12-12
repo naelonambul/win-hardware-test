@@ -3,7 +3,9 @@ param(
     [switch]$SkipRdp,
     [switch]$SkipWol,
     [switch]$Json,
-    [switch]$AllowNoKey
+    [switch]$AllowNoKey,
+    [string]$ComputerName,
+    [switch]$SkipRename
 )
 $ErrorActionPreference = 'Stop'
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -191,7 +193,37 @@ if (!$SkipRdp) {
         }
     } else { $rdp = "Skipped RDP host setup for edition $edition" }
 }
+$pendingComputerName = $null
+$renameNote = $null
+if (!$SkipRename) {
+    $namePattern = '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$'
+    $candidate = $null
+    if ($ComputerName) {
+        $candidate = $ComputerName.Trim()
+        if ($candidate -cnotmatch $namePattern -or $candidate -match '^\d+$') {
+            throw 'Invalid -ComputerName. Use 1-15 ASCII letters, digits or hyphens, with no leading or trailing hyphen and not all digits.'
+        }
+    } elseif ($env:COMPUTERNAME -cmatch '^DESKTOP-[A-Z0-9]{7}$') {
+        $suffix = ($env:USERNAME -creplace '[^A-Za-z0-9-]', '').Trim('-').ToUpperInvariant()
+        if ($suffix) {
+            $candidate = 'DESKTOP-' + $suffix.Substring(0, [Math]::Min(7, $suffix.Length)).TrimEnd('-')
+        }
+    }
+    if ($candidate -cmatch $namePattern -and $candidate -ine $env:COMPUTERNAME) {
+        try {
+            Rename-Computer -NewName $candidate -Force -ErrorAction Stop -WarningAction SilentlyContinue
+            $pendingComputerName = $candidate
+        } catch {
+            if ($ComputerName) { throw }
+            $renameNote = "Automatic rename to $candidate failed ($($_.Exception.Message))"
+            $warningText = (@($warningText, $renameNote) -ne $null) -join ' '
+            if (!$Json) { Write-Warning $renameNote }
+        }
+    }
+}
 $summary = [pscustomobject]@{
+    ComputerName = $env:COMPUTERNAME
+    PendingComputerName = $pendingComputerName
     IPv4 = @(Get-NetIPConfiguration | Where-Object { $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Where-Object { $_ })
     Sshd = (Get-Service sshd).Status.ToString()
     Tcp22Listening = [bool](Get-NetTCPConnection -State Listen -LocalPort 22 -ErrorAction SilentlyContinue)
