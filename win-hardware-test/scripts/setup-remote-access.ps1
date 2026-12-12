@@ -256,7 +256,7 @@ if (!$SkipRename) {
     } elseif ($env:COMPUTERNAME -cmatch '^DESKTOP-[A-Z0-9]{7}$') {
         $suffix = ($env:USERNAME -creplace '[^A-Za-z0-9-]', '').Trim('-').ToUpperInvariant()
         if ($suffix) {
-            $candidate = 'DESKTOP-' + $suffix.Substring(0, [Math]::Min(7, $suffix.Length)).TrimEnd('-')
+            $candidate = 'WIN-' + $suffix.Substring(0, [Math]::Min(11, $suffix.Length)).TrimEnd('-')
         }
     }
     if ($candidate -cmatch $namePattern -and $candidate -ine $env:COMPUTERNAME) {
