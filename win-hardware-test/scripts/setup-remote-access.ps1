@@ -5,9 +5,12 @@ param(
     [switch]$Json,
     [switch]$AllowNoKey,
     [string]$ComputerName,
-    [switch]$SkipRename
+    [switch]$SkipRename,
+    [switch]$NonInteractive,
+    [switch]$SkipPasswordPrompt
 )
 $ErrorActionPreference = 'Stop'
+$isInteractive = !$Json -and !$NonInteractive -and [Environment]::UserInteractive
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
 if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Run this script as Administrator.'
@@ -103,6 +106,42 @@ if ($lines.Count -and (Test-Path -LiteralPath $keygen -PathType Leaf)) {
     }
 }
 
+if ($isInteractive -and !$SkipPasswordPrompt) {
+    try {
+        $localUser = Get-LocalUser -Name $env:USERNAME -ErrorAction SilentlyContinue
+        if ($localUser -and $null -eq $localUser.PasswordLastSet) {
+            Write-Host "Local account '$env:USERNAME' currently has no password. A password is required for RDP sign-in."
+            $pwd1 = Read-Host -AsSecureString 'Enter a new password for this local account (press Enter to skip)'
+            $pwd2 = $null
+            $first = $second = [IntPtr]::Zero
+            try {
+                if ($pwd1.Length -gt 0) {
+                    $pwd2 = Read-Host -AsSecureString 'Confirm the new password'
+                    $first = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($pwd1)
+                    $second = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($pwd2)
+                    $same = $pwd1.Length -eq $pwd2.Length
+                    for ($i = 0; $same -and $i -lt $pwd1.Length; $i++) {
+                        $same = [Runtime.InteropServices.Marshal]::ReadInt16($first, 2 * $i) -eq [Runtime.InteropServices.Marshal]::ReadInt16($second, 2 * $i)
+                    }
+                    if ($same) {
+                        Set-LocalUser -Name $env:USERNAME -Password $pwd1
+                        Write-Host 'Local account password set.'
+                    } else {
+                        Write-Warning 'Passwords did not match. Continuing SSH setup without changing the password.'
+                    }
+                }
+            } finally {
+                if ($first -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($first) }
+                if ($second -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($second) }
+                if ($pwd2) { $pwd2.Dispose() }
+                if ($pwd1) { $pwd1.Dispose() }
+            }
+        }
+    } catch {
+        Write-Warning 'Could not check or set the local password. Continuing SSH setup.'
+    }
+}
+
 if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
     $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
     if ($null -eq $cap) { throw 'OpenSSH.Server Windows capability not found.' }
@@ -116,11 +155,22 @@ if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
         if (Get-Service -Name sshd -ErrorAction SilentlyContinue) { break }
         Start-Sleep -Seconds 1
     }
-    if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
+    $service = Get-Service -Name sshd -ErrorAction SilentlyContinue
+    if (!$service) {
         $cap = Get-WindowsCapability -Online -Name $cap.Name
-        if ($cap.State -eq 'InstallPending' -or ($install -and $install.RestartNeeded)) {
+    }
+    if ($cap.State -eq 'InstallPending' -or ($install -and $install.RestartNeeded)) {
+        if (!$isInteractive) {
             throw 'OpenSSH Server installation requires a reboot (State: InstallPending). Reboot Windows once, then re-run setup-remote-access.cmd.'
         }
+        Write-Host 'OpenSSH Server installation requires a reboot (State: InstallPending). After reboot, double-click setup-remote-access.cmd again.' -ForegroundColor Yellow
+        $ans = Read-Host 'Reboot Windows now? (Y/N)'
+        if ($ans -match '^[Yy]') {
+            Invoke-SystemTool shutdown.exe @('/r','/t','5','/c','OpenSSH Server InstallPending reboot')
+        }
+        exit 0
+    }
+    if (!$service) {
         throw "OpenSSH Server FoD did not register sshd (State: $($cap.State)). Verify internet/LAN connectivity and retry."
     }
 }
