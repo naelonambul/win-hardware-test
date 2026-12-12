@@ -173,6 +173,7 @@ public static class LocalPasswordProbe {
     }
 }
 
+$sshdPendingReboot = $false
 if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
     $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
     if ($null -eq $cap) { throw 'OpenSSH.Server Windows capability not found.' }
@@ -190,23 +191,46 @@ if (!(Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
     if (!$service) {
         $cap = Get-WindowsCapability -Online -Name $cap.Name
     }
-    if ($cap.State -eq 'InstallPending' -or ($install -and $install.RestartNeeded)) {
-        if (!$isInteractive) {
-            throw 'OpenSSH Server installation requires a reboot (State: InstallPending). Reboot Windows once, then re-run setup-remote-access.cmd.'
+    if (!$service -and ($cap.State -eq 'InstallPending' -or ($install -and $install.RestartNeeded))) {
+        $sshdPendingReboot = $true
+        $taskName = 'WinHardwareTest-FinishSshd'
+        $finishSshd = @'
+try {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt 60) {
+        if (Get-Service -Name sshd -ErrorAction SilentlyContinue) {
+            sc.exe config sshd start= auto obj= LocalSystem
+            sc.exe failure sshd reset= 86400 actions= restart/5000/restart/5000/restart/5000
+            Start-Service sshd -ErrorAction Stop
+            break
         }
-        Write-Host 'OpenSSH Server installation requires a reboot (State: InstallPending). After reboot, double-click setup-remote-access.cmd again.' -ForegroundColor Yellow
-        $ans = Read-Host 'Reboot Windows now? (Y/N)'
-        if ($ans -match '^[Yy]') {
-            Invoke-SystemTool shutdown.exe @('/r','/t','5','/c','OpenSSH Server InstallPending reboot')
-        }
-        exit 0
+        Start-Sleep -Seconds 1
     }
-    if (!$service) {
+} finally {
+    schtasks.exe /Delete /TN 'WinHardwareTest-FinishSshd' /F
+}
+'@
+        $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($finishSshd))
+        $exe = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $options = "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $enc"
+        try {
+            Invoke-SystemTool schtasks.exe @('/Create','/TN',$taskName,'/SC','ONSTART','/RU','SYSTEM','/RL','HIGHEST','/F','/TR',"$exe $options")
+        } catch {
+            # Some schtasks versions limit /TR to 261 characters. Pass arguments separately.
+            $action = New-ScheduledTaskAction -Execute $exe -Argument $options
+            $trigger = New-ScheduledTaskTrigger -AtStartup
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+            Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force -ErrorAction Stop | Out-Null
+        }
+    }
+    if (!$service -and !$sshdPendingReboot) {
         throw "OpenSSH Server FoD did not register sshd (State: $($cap.State)). Verify internet/LAN connectivity and retry."
     }
 }
-Invoke-SystemTool sc.exe @('config','sshd','start=','auto','obj=','LocalSystem')
-Invoke-SystemTool sc.exe @('failure','sshd','reset=','86400','actions=','restart/5000/restart/5000/restart/5000')
+if (!$sshdPendingReboot) {
+    Invoke-SystemTool sc.exe @('config','sshd','start=','auto','obj=','LocalSystem')
+    Invoke-SystemTool sc.exe @('failure','sshd','reset=','86400','actions=','restart/5000/restart/5000/restart/5000')
+}
 $rule = 'OpenSSH-Server-In-TCP'
 if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) {
     Set-NetFirewallRule -Name $rule -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
@@ -216,7 +240,7 @@ if (Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue) {
 $reg = 'HKLM:\SOFTWARE\OpenSSH'
 if (!(Test-Path $reg)) { New-Item $reg | Out-Null }
 New-ItemProperty $reg DefaultShell -Value "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -PropertyType String -Force | Out-Null
-Start-Service sshd
+if (!$sshdPendingReboot) { Start-Service sshd }
 
 $aclStatus = 'File absent'
 if ($files.Count -or (Test-Path -LiteralPath $target)) {
@@ -306,7 +330,8 @@ $summary = [pscustomobject]@{
     ComputerName = $env:COMPUTERNAME
     PendingComputerName = $pendingComputerName
     IPv4 = @(Get-NetIPConfiguration | Where-Object { $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { $_.IPv4Address.IPAddress } | Where-Object { $_ })
-    Sshd = (Get-Service sshd).Status.ToString()
+    Sshd = if ($sshdPendingReboot) { 'InstallPending (auto-finish on boot)' } else { (Get-Service sshd).Status.ToString() }
+    RebootRequired = [bool]($sshdPendingReboot -or $pendingComputerName)
     Tcp22Listening = [bool](Get-NetTCPConnection -State Listen -LocalPort 22 -ErrorAction SilentlyContinue)
     AdminKeyCount = $lines.Count
     AdminKeyAcl = $aclStatus
@@ -317,3 +342,11 @@ $summary = [pscustomobject]@{
     Warning = $warningText
 }
 if ($Json) { $summary | ConvertTo-Json } else { $summary | Format-List | Out-Host }
+
+if ($isInteractive -and ($sshdPendingReboot -or $pendingComputerName)) {
+    Write-Host 'A reboot is required to complete setup (OpenSSH Server / computer name). After reboot, SSH will be ready automatically without logging in.' -ForegroundColor Yellow
+    $ans = Read-Host 'Reboot Windows now? (Y/N)'
+    if ($ans -match '^[Yy]') {
+        Invoke-SystemTool shutdown.exe @('/r','/t','5','/c','Complete remote-access setup')
+    }
+}
