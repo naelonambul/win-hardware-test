@@ -138,7 +138,7 @@ Invoke-SystemTool powercfg.exe @('/change','hibernate-timeout-ac','0')
 $wol = @(if ($SkipWol) { 'Skipped' } else {
     New-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled -PropertyType DWord -Value 0 -Force | Out-Null
     'Fast Startup disabled'
-    foreach ($nic in Get-NetAdapter -Physical | Where-Object { $_.ifType -eq 6 }) {
+    foreach ($nic in Get-NetAdapter -Physical | Where-Object { $_.InterfaceType -eq 6 -and $_.NdisPhysicalMedium -eq 14 }) {
         try {
             Enable-NetAdapterPowerManagement -Name ([WildcardPattern]::Escape($nic.Name)) -WakeOnMagicPacket -NoRestart | Out-Null
             Invoke-SystemTool powercfg.exe @('/deviceenablewake',$nic.InterfaceDescription)
