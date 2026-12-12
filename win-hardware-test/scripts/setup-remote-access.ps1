@@ -202,6 +202,11 @@ try {
             sc.exe config sshd start= auto obj= LocalSystem
             sc.exe failure sshd reset= 86400 actions= restart/5000/restart/5000/restart/5000
             Start-Service sshd -ErrorAction Stop
+            if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
+                Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
+            } else {
+                New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH-Server-In-TCP' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow -Profile Any | Out-Null
+            }
             break
         }
         Start-Sleep -Seconds 1
@@ -219,7 +224,7 @@ try {
             # Some schtasks versions limit /TR to 261 characters. Pass arguments separately.
             $action = New-ScheduledTaskAction -Execute $exe -Argument $options
             $trigger = New-ScheduledTaskTrigger -AtStartup
-            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
             Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force -ErrorAction Stop | Out-Null
         }
     }
