@@ -64,7 +64,7 @@ ln -s "$(pwd)/win-hardware-test/win-hardware-test" ~/.agents/skills/win-hardware
   1. Windows에 **OpenSSH Server** 설치 및 **부팅 시 자동 시작**(`sshd` `Automatic` — 로그인 전 접속 가능), `OpenSSH-Server-In-TCP` 인바운드 TCP/22 규칙 활성화(없으면 생성), `HKLM:\SOFTWARE\OpenSSH`의 `DefaultShell`(`REG_SZ`)을 PowerShell 5.1 전체 경로로 설정, AC 절전/최대절전 해제
   2. **관리자 권한** SSH 접속 (`C:\ProgramData\ssh\administrators_authorized_keys` 상속 해제 후 `BUILTIN\Administrators`·`SYSTEM`만 Full Control 부여) — *클린 설치 팁:* Rufus 등으로 만든 Windows 설치 USB에 공개키 파일(`.pub` 또는 `administrators_authorized_keys`)을 미리 넣어두면 포맷 직후 바로 복사해 적용할 수 있습니다.
   3. 대상 PC에 로컬 에이전트 없이 OCCT GUI(Stage 3~6)를 제어하려면: **Windows Pro/Enterprise/Education**(Home 에디션은 내장 RDP 호스트 미지원)에서 **원격 데스크톱(RDP, TCP 3389)** 을 켜고, 외부 PC에서 RDP 클라이언트(Windows 기본 **원격 데스크톱 연결 `mstsc.exe`**·**Windows App**, macOS **Windows App** + 화면 기록·손쉬운 사용 권한, Linux **Remmina**·**`xfreerdp`**)를 열어 사용자가 로그인한 뒤 **컴퓨터 유즈**로 OCCT를 조작하면서 OpenSSH로 센서·로그를 병행 수집
-  4. 원격 기동/복구(보드·펌웨어 지원 시): 빠른 시작 해제(`HiberbootEnabled=0`) + 유선 NIC `-WakeOnMagicPacket` 활성화(BIOS PCIe 깨우기 / ErP 해제), 비상 복구용으로 스마트 플러그 + BIOS AC 전원 복구 옵션 병행
+  4. 원격 기동/복구(보드·펌웨어 지원 시): 빠른 시작 해제(`HiberbootEnabled=0`), 유선 NIC 제조사별 S5 WoL 속성 적용(Intel: `EnablePME=1`·`EEELinkAdvertisement=0`/`*EEE=0`, Realtek: `S5WakeOnLan=1`·`*EEE=0`/`PowerSavingMode=0`, 공통 `-WakeOnMagicPacket` 및 매직 패킷 전용 깨우기), 그리고 BIOS에서 PCIe/LAN 깨우기 활성화(ASUS 기준 `Advanced → APM Configuration → Power On By PCI-E: Enabled` 등 보드별 동등 항목) 및 `ErP Ready: Disabled` 설정(비상 복구용으로 스마트 플러그 + BIOS AC 전원 복구 옵션 병행)
 - **공통 조건:** **관리자 권한**, **인터넷 연결**(`winget` 및 공식 드라이버 다운로드용), *(선택)* 파워 트립 복구용 **BIOS `Restore on AC Power Loss: Power On`** + 스마트 플러그
 
 ## 라이선스

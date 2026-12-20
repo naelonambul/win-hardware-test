@@ -266,15 +266,68 @@ if ($files.Count -or (Test-Path -LiteralPath $target)) {
 
 Invoke-SystemTool powercfg.exe @('/change','standby-timeout-ac','0')
 Invoke-SystemTool powercfg.exe @('/change','hibernate-timeout-ac','0')
+
+function Set-WolAdvancedProperty($properties, [string]$keyword, [string]$value) {
+    # Match literal leading asterisks and target only the driver's existing property.
+    $property = $properties | Where-Object { $_.RegistryKeyword -eq $keyword }
+    if (!$property) { return }
+    try {
+        Set-NetAdapterAdvancedProperty -InputObject $property -RegistryValue $value -NoRestart -ErrorAction Stop | Out-Null
+        "$keyword=$value"
+    } catch { Write-Verbose "Could not set $keyword on $($property.Name): $_" }
+}
+
 $wol = @(if ($SkipWol) { 'Skipped' } else {
     New-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' HiberbootEnabled -PropertyType DWord -Value 0 -Force | Out-Null
     'Fast Startup disabled'
     foreach ($nic in Get-NetAdapter -Physical | Where-Object { $_.InterfaceType -eq 6 -and $_.NdisPhysicalMedium -eq 14 }) {
+        $driver = "$($nic.InterfaceDescription) $($nic.DriverProvider)"
+        $vendor = if ($nic.PnPDeviceID -match '^PCI\\VEN_8086') { 'Intel' }
+            elseif ($nic.PnPDeviceID -match '^PCI\\VEN_10EC') { 'Realtek' }
+            elseif ($driver -match 'Intel') { 'Intel' }
+            elseif ($driver -match 'Realtek') { 'Realtek' }
+            else { 'Generic' }
+
+        # Some drivers reset wake flags when power-saving settings change.
+        $settings = switch ($vendor) {
+            'Intel' { [ordered]@{
+                EEELinkAdvertisement = 0; '*EEE' = 0
+                '*WakeOnMagicPacket' = 1; WakeOnMagicPacketFromPowerOff = 1; WakeFromPowerOff = 1; EnablePME = 1
+            } }
+            'Realtek' { [ordered]@{
+                '*EEE' = 0; EEE = 0; EnableGreenEthernet = 0; PowerSavingMode = 0
+                '*WakeOnMagicPacket' = 1; S5WakeOnLan = 1
+            } }
+            default { [ordered]@{
+                '*EEE' = 0
+                '*WakeOnMagicPacket' = 1; EnablePME = 1; S5WakeOnLan = 1
+            } }
+        }
+        $name = [WildcardPattern]::Escape($nic.Name)
+        $applied = @()
         try {
-            Enable-NetAdapterPowerManagement -Name ([WildcardPattern]::Escape($nic.Name)) -WakeOnMagicPacket -NoRestart | Out-Null
+            $properties = Get-NetAdapterAdvancedProperty -Name $name -AllProperties -ErrorAction Stop
+            $applied = @(foreach ($key in $settings.Keys) {
+                Set-WolAdvancedProperty $properties $key $settings[$key]
+            })
+        } catch { Write-Verbose "Advanced settings unavailable for $($nic.Name): $_" }
+
+        try {
+            Enable-NetAdapterPowerManagement -Name $name -WakeOnMagicPacket -NoRestart | Out-Null
             Invoke-SystemTool powercfg.exe @('/deviceenablewake',$nic.InterfaceDescription)
-            "$($nic.Name) wake enabled"
-        } catch { "$($nic.Name) wake setup incomplete ($($_.Exception.Message))" }
+            $status = 'wake enabled'
+        } catch { $status = "wake setup incomplete ($($_.Exception.Message))" }
+
+        if ($nic.PnPDeviceID) {
+            try {
+                $instance = '^' + [regex]::Escape($nic.PnPDeviceID) + '(_\d+)?$'
+                Get-CimInstance -Namespace root/wmi -ClassName MSNdis_DeviceWakeOnMagicPacketOnly -ErrorAction Stop |
+                    Where-Object { $_.InstanceName -match $instance } |
+                    Set-CimInstance -Property @{ EnableWakeOnMagicPacketOnly = $true } -ErrorAction Stop
+            } catch { Write-Verbose "Magic packet filter unavailable for $($nic.Name): $_" }
+        }
+        $details = if ($applied.Count) { " ($($applied -join ', '))" }
+        "$($nic.Name) [$vendor] $status$details"
     }
 })
 $rdp = 'Skipped'
